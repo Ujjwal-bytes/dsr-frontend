@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import {
+  entryIssues, submitChecklist, VARIATION_MIN, DOCUMENT_SLOTS, REVENUE_DOCUMENT_MISSING, FIELD_IDS,
+  revenueDocumentCount, documentsOfSlot, collectionRows, isEntered, enteredKeys, visibleCollectionRows, initialCollectionView, SHORT_LIST_MAX,
+} from './dsrEntry.js';
+
+const ok = { businessDate: '2026-10-03', outletId: 'o1', revenueDocuments: 1 };
+
+test('the collection lines are every offered mode in template order, then saved modes no longer offered', () => {
+  const options = [{ key: 'CASH', label: 'Cash' }, { key: 'UPI', label: 'UPI' }];
+  const saved = [{ modeKey: 'HDFC', modeLabel: 'HDFC Card', amount: 7 }, { modeKey: 'UPI', modeLabel: 'Old UPI name', amount: 5 }];
+  assert.deepStrictEqual(collectionRows(options, saved), [
+    { key: 'CASH', label: 'Cash', selectable: true },
+    { key: 'UPI', label: 'UPI', selectable: true },
+    { key: 'HDFC', label: 'HDFC Card', selectable: false },
+  ]);
+  assert.deepStrictEqual(collectionRows(options, []).map((r) => r.key), ['CASH', 'UPI'], 'nothing has to be added first');
+  assert.deepStrictEqual(collectionRows(undefined, undefined), []);
+});
+
+test('a blank amount counts as not entered; a typed 0 counts as entered, because it is sent', () => {
+  assert.deepStrictEqual([isEntered(''), isEntered(undefined), isEntered(null), isEntered('0'), isEntered('12.5')], [false, false, false, true, true]);
+  const rows = [{ key: 'CASH' }, { key: 'UPI' }, { key: 'AMEX' }];
+  assert.deepStrictEqual(enteredKeys(rows, { CASH: '5', UPI: '', AMEX: '0', OTHER: '9' }), ['CASH', 'AMEX'], 'only listed modes');
+});
+
+test('narrowing the list keeps a fixed set of rows, so a row being retyped does not vanish', () => {
+  const rows = [{ key: 'CASH' }, { key: 'UPI' }];
+  assert.deepStrictEqual(visibleCollectionRows(rows, null), rows);
+  assert.deepStrictEqual(visibleCollectionRows(rows, ['UPI']).map((r) => r.key), ['UPI']);
+});
+
+test('a reopened DSR with a long list starts on what it holds; a short list or a new DSR shows everything', () => {
+  const long = Array.from({ length: SHORT_LIST_MAX + 1 }, (_, i) => ({ key: `M${i}` }));
+  assert.deepStrictEqual(initialCollectionView(long, { M2: '10' }), ['M2']);
+  assert.strictEqual(initialCollectionView(long, {}), null, 'nothing entered yet');
+  assert.strictEqual(initialCollectionView(long.slice(0, SHORT_LIST_MAX), { M2: '10' }), null, 'a short list is shown whole');
+});
+
+
+
+test('a complete DSR has no issues for save or submit', () => {
+  assert.deepStrictEqual(entryIssues(ok), []);
+  assert.deepStrictEqual(entryIssues({ ...ok, forSubmit: true }), []);
+});
+
+test('save checks date, outlet, tax configuration and variation remarks (same messages as before)', () => {
+  const issues = entryIssues({
+    businessDate: '', outletId: '', taxProblems: [{ message: 'Revenue Head [R1] has no Tax Code.' }], hasVariation: true, variationRemarks: 'short',
+  });
+  assert.deepStrictEqual(issues.map((i) => i.key), ['businessDate', 'outlet', 'tax', 'variationRemarks']);
+  assert.strictEqual(issues[0].message, 'Business Date is required.');
+  assert.match(issues[2].message, /^Tax configuration is invalid: Revenue Head \[R1\] has no Tax Code\. Ask an administrator/);
+  assert.strictEqual(issues[3].message, `Variation Remarks are required and must be at least ${VARIATION_MIN} characters when Variation is Yes.`);
+});
+
+test('the Revenue Document and template-required fields are only demanded on submit', () => {
+  const input = { ...ok, revenueDocuments: 0, required: [{ key: 'collectionNumber', label: 'Collection Number', value: '  ' }] };
+  assert.deepStrictEqual(entryIssues(input), []);
+  const issues = entryIssues({ ...input, forSubmit: true });
+  assert.deepStrictEqual(issues.map((i) => i.message), [
+    'Revenue Document is required. Attach it before submitting.',
+    "Collection Number is required by this outlet's template.",
+  ]);
+});
+
+test('variation remarks count trimmed characters', () => {
+  assert.strictEqual(entryIssues({ ...ok, hasVariation: true, variationRemarks: `  ${'x'.repeat(VARIATION_MIN)}  ` }).length, 0);
+  assert.strictEqual(entryIssues({ ...ok, hasVariation: true, variationRemarks: `  ${'x'.repeat(VARIATION_MIN - 1)}  ` }).length, 1);
+});
+
+test('checklist mirrors the submit rules', () => {
+  const list = submitChecklist({ revenueDocuments: 0, hasVariation: true, variationRemarks: 'x', required: [{ key: 'finalRemarks', label: 'Final Remarks', value: 'ok' }] });
+  assert.deepStrictEqual(list.map((i) => [i.key, i.done]), [['revenueDocument', false], ['finalRemarks', true], ['variationRemarks', false]]);
+  assert.deepStrictEqual(submitChecklist({ revenueDocuments: 2 }).map((i) => [i.label, i.done]), [['Revenue Document attached', true]]);
+  assert.strictEqual(submitChecklist({ revenueDocuments: 1, taxProblems: [{}] }).at(-1).done, false);
+});
+
+test('three document fields: Revenue Document required, Documents 2 and 3 optional, mapped to the existing attachment types', () => {
+  assert.deepStrictEqual(DOCUMENT_SLOTS.map((d) => [d.label, d.type, d.required]), [
+    ['Revenue Document', 'REVENUE_DOCUMENT', true],
+    ['Collection Slips', 'COLLECTION_SLIP', false],
+    ['Credit Card Slips', 'CREDIT_CARD_SLIP', false],
+    ['Supporting Documents', 'OTHER', false],
+  ]);
+  assert.strictEqual(FIELD_IDS.revenueDocument, DOCUMENT_SLOTS[0].inputId, 'the submit error focuses the Revenue Document field');
+});
+
+test('only a Revenue Document satisfies submission; optional and legacy documents do not', () => {
+  const docs = [{ _id: 'a', documentType: 'COLLECTION_SLIP' }, { _id: 'b', documentType: 'CREDIT_CARD_SLIP' }, { _id: 'c', documentType: 'OTHER' }];
+  assert.strictEqual(revenueDocumentCount(docs), 0);
+  const issues = entryIssues({ ...ok, revenueDocuments: revenueDocumentCount(docs), forSubmit: true });
+  assert.deepStrictEqual(issues.map((i) => [i.key, i.message]), [['revenueDocument', REVENUE_DOCUMENT_MISSING]]);
+  const withRevenue = [...docs, { _id: 'd', documentType: 'REVENUE_DOCUMENT' }];
+  assert.deepStrictEqual(entryIssues({ ...ok, revenueDocuments: revenueDocumentCount(withRevenue), forSubmit: true }), [], 'Documents 2 and 3 may be absent');
+  assert.deepStrictEqual(entryIssues({ ...ok, revenueDocuments: 1, forSubmit: true }), [], 'Revenue Document alone is enough');
+});
+
+test('documents are grouped into their field; OTHER uploads are the Supporting Documents and hold many files, like the slips', () => {
+  assert.deepStrictEqual(DOCUMENT_SLOTS.map((s) => [s.type, s.multiple]), [['REVENUE_DOCUMENT', false], ['COLLECTION_SLIP', true], ['CREDIT_CARD_SLIP', true], ['OTHER', true]]);
+  const docs = [{ _id: 'r', documentType: 'REVENUE_DOCUMENT' }, { _id: 'o', documentType: 'OTHER' }, { _id: 's', documentType: 'CREDIT_CARD_SLIP' }];
+  assert.deepStrictEqual(documentsOfSlot(docs, 'REVENUE_DOCUMENT').map((d) => d._id), ['r']);
+  assert.deepStrictEqual(documentsOfSlot(docs, 'COLLECTION_SLIP'), []);
+  assert.deepStrictEqual(documentsOfSlot(docs, 'OTHER').map((d) => d._id), ['o']);
+});
+
+test('business date: today means the business day in India time (IST), never UTC or the browser zone', async () => {
+  const { businessTodayKey, isFutureDateKey, FUTURE_DATE_MESSAGE } = await import('./dsrEntry.js');
+  // 00:30 IST on 15 Aug 2026 is still 14 Aug in UTC: the IST day has already begun.
+  assert.strictEqual(businessTodayKey(new Date('2026-08-14T19:00:00.000Z')), '2026-08-15');
+  assert.strictEqual(businessTodayKey(new Date('2026-08-14T18:29:59.000Z')), '2026-08-14', 'one second before midnight IST');
+  assert.strictEqual(businessTodayKey(new Date('2026-08-15T18:29:59.000Z')), '2026-08-15', '23:59:59 IST is still the same day');
+  const today = '2026-08-15';
+  assert.deepStrictEqual(['2026-08-14', '2026-08-15', '2026-08-16', '2027-01-01', '', 'garbage'].map((k) => isFutureDateKey(k, today)), [false, false, true, true, false, false]);
+  // The form refuses a future date on save and submit with the server's own message; today and earlier pass.
+  for (const forSubmit of [false, true]) {
+    assert.deepStrictEqual(entryIssues({ ...ok, forSubmit, today, businessDate: '2026-08-16' }).map((i) => [i.key, i.message]), [['businessDate', FUTURE_DATE_MESSAGE]]);
+    assert.deepStrictEqual(entryIssues({ ...ok, forSubmit, today, businessDate: '2026-08-15' }), []);
+    assert.deepStrictEqual(entryIssues({ ...ok, forSubmit, today, businessDate: '2026-08-14' }), []);
+  }
+  assert.strictEqual(FUTURE_DATE_MESSAGE, 'Business date cannot be in the future.');
+});
+
+test('one outlet + one date = one DSR: helpers and the rule that blocks a second DSR on a new form', async () => {
+  const { EDITABLE_STATUSES, isEditableStatus, existingDsrMessage, initialBusinessDate, isDateKey, SUBMITTED_MESSAGE } = await import('./dsrEntry.js');
+  assert.deepStrictEqual(EDITABLE_STATUSES, ['SAVED', 'SENT_BACK']);
+  assert.deepStrictEqual(['SAVED', 'SENT_BACK', 'SUBMITTED', 'POSTED'].map(isEditableStatus), [true, true, false, false], 'SUBMITTED / POSTED open in display mode');
+  assert.strictEqual(existingDsrMessage('SUBMITTED'), 'A DSR for this outlet and date already exists (status: SUBMITTED).');
+  assert.strictEqual(SUBMITTED_MESSAGE, 'DSR submitted for checker review');
+  // a new form refuses to save a second DSR for an outlet + date that already has one (the server's unique index is the final guard)
+  const issues = entryIssues({ ...ok, today: '2026-10-10', existing: { status: 'SAVED' } });
+  assert.deepStrictEqual(issues.map((i) => i.key), ['businessDate']);
+  assert.match(issues[0].message, /already exists \(status: SAVED\)/);
+  assert.deepStrictEqual(entryIssues({ ...ok, today: '2026-10-10', existing: null }), [], 'no DSR for that outlet + date: nothing to stop');
+  // ?date= on a new form (after switching outlet): a real, non-future date, otherwise today
+  assert.strictEqual(initialBusinessDate('?date=2026-10-05', '2026-10-10'), '2026-10-05');
+  for (const bad of ['?date=2026-10-11', '?date=2026-02-30', '?date=x', '', '?other=1']) assert.strictEqual(initialBusinessDate(bad, '2026-10-10'), '2026-10-10', bad);
+  assert.deepStrictEqual(['2026-10-05', '2026-02-29', '2028-02-29', '', '10/05/2026'].map(isDateKey), [true, false, true, false, false]);
+});
+
+test('DSR entry page: submit stays on the page in display mode; existing DSRs open in place; no separate view page', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../pages/outlet/DSREntry.jsx', import.meta.url), 'utf8');
+  // after Submit: the same entry page at the DSR's own URL, reloaded from the server, read-only; no redirect to the list or a view page
+  assert.match(src, /navigate\(`\/outlet\/dsr\/\$\{savedId\}\/edit`, \{ replace: true, state: \{ submitted: wasSentBack \? 'resubmitted' : 'submitted' \} \}\);/);
+  assert.doesNotMatch(src, /dsrViewLink|DSRRecordView/);
+  assert.match(src, /\}, \[id, selectedOutlet\?\._id, location\.key\]\);/, 'the same URL with new state reloads the DSR from the server');
+  assert.match(src, /setExisting\(res\.data\.data\);/);
+  assert.doesNotMatch(src, /can no longer be edited\.`\)/, 'a SUBMITTED / POSTED DSR loads (display mode) instead of an error');
+  // display mode: every section locked, documents without add / replace / delete, no Save / Submit anywhere
+  assert.match(src, /<fieldset disabled=\{locked\}/);
+  for (const id of ['sec-ident', 'sec-revenue', 'sec-collection', 'sec-recon', 'sec-remarks']) assert.match(src, new RegExp(`id="${id}" locked=\\{readOnly\\}`), id);
+  assert.match(src, /const canAdd = !readOnly && /);
+  assert.match(src, /\{!readOnly && <>\s*<label/, 'Replace / Delete hidden');
+  assert.match(src, /\{!readOnly && \(\s*<div className="card p-5">/, 'checklist and Save / Submit hidden (side panel)');
+  assert.match(src, /\{!readOnly && \(\s*<div className="sticky bottom-0/, 'Save / Submit hidden (bottom bar)');
+  assert.match(src, /const figures = readOnly \?/, 'display mode shows the saved figures, not a fresh preview');
+  // one outlet + one date = one DSR: the lookup runs on a new form for the outlet + date, and opens the existing DSR in place
+  assert.match(src, /API\.get\('\/dsr\/lookup', \{ params: \{ outletId: selectedOutlet\._id, businessDate \} \}\)/);
+  assert.match(src, /\}, \[editing, selectedOutlet\?\._id, businessDate\]\);/);
+  assert.match(src, /navigate\(`\/outlet\/dsr\/\$\{record\._id\}\/edit`, \{ replace: true, state: \{ existing: record\.status \} \}\)/);
+  assert.match(src, /existing: editing \? null : found/, 'a new form cannot save a second DSR');
+  // the separate view page is gone
+  assert.strictEqual(fs.existsSync(new URL('../pages/outlet/DSRRecordView.jsx', import.meta.url)), false);
+  assert.doesNotMatch(fs.readFileSync(new URL('../App.jsx', import.meta.url), 'utf8'), /DSRRecordView|path="\/outlet\/dsr\/:id"/);
+});
+

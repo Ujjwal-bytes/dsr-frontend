@@ -1,0 +1,65 @@
+// DSR detail view helpers (pure, unit-tested): the workflow history as readable events, and excess / short as words, so the
+// difference never relies on colour alone. Display only: nothing here changes a stored value.
+
+export const EVENT_LABELS = {
+  CREATED: 'Created',
+  SUBMITTED: 'Submitted',
+  RESUBMITTED: 'Resubmitted',
+  SENT_BACK: 'Sent back',
+  VERIFIED: 'Verified',
+  POSTED: 'Posted',
+};
+
+const idOf = (v) => String(v?._id || v || '');
+const validAt = (d) => (d && !Number.isNaN(new Date(d).getTime()) ? d : null);
+
+// Events in time order. Uses the append-only workflowHistory when the record has it (its `by` is an id, resolved against the people
+// populated on the record); older records without it fall back to the latest timestamp of each step.
+export const dsrTimeline = (record) => {
+  if (!record) return [];
+  const people = new Map();
+  for (const k of ['createdBy', 'updatedBy', 'submittedBy', 'sentBackBy', 'verifiedBy', 'postedBy']) {
+    const p = record[k];
+    if (p && typeof p === 'object' && p.name) people.set(idOf(p), p.name);
+  }
+  const nameOf = (v) => (v && typeof v === 'object' && v.name ? v.name : people.get(idOf(v)) || '');
+
+  const events = [];
+  if (validAt(record.createdAt)) events.push({ event: 'CREATED', at: record.createdAt, by: nameOf(record.createdBy) });
+  const history = Array.isArray(record.workflowHistory) ? record.workflowHistory.filter((h) => EVENT_LABELS[h?.event] && validAt(h.at)) : [];
+  if (history.length) {
+    for (const h of history) events.push({ event: h.event, at: h.at, by: nameOf(h.by) });
+  } else {
+    const steps = [
+      ['SUBMITTED', record.firstSubmittedAt || record.submittedAt, record.submittedBy],
+      ['SENT_BACK', record.sentBackAt, record.sentBackBy],
+      ['RESUBMITTED', record.resubmitCount > 0 && record.firstSubmittedAt && record.submittedAt !== record.firstSubmittedAt ? record.submittedAt : null, record.submittedBy],
+      ['VERIFIED', record.verifiedAt, record.verifiedBy],
+      ['POSTED', record.postedAt, record.postedBy],
+    ];
+    for (const [event, at, by] of steps) if (validAt(at)) events.push({ event, at, by: nameOf(by) });
+  }
+  return events
+    .map((e, i) => ({ ...e, i, label: EVENT_LABELS[e.event] }))
+    .sort((a, b) => (new Date(a.at) - new Date(b.at)) || (a.i - b.i))
+    .map(({ i, ...e }) => e);
+};
+
+// Collection minus gross revenue: { word, signed } — "Excess" (+), "Short" (−) or "Balanced".
+export const excessShort = (value) => {
+  const v = Number(value) || 0;
+  if (v > 0) return { v, word: 'Excess', tone: 'excess' };
+  if (v < 0) return { v, word: 'Short', tone: 'short' };
+  return { v: 0, word: 'Balanced', tone: 'balanced' };
+};
+
+// The manual adjustments a DSR view shows: those its frozen template turns on, and any with a saved non-zero amount (so nothing recorded is ever hidden).
+// An old DSR (snapshot without the flags, amounts missing) shows none. [{ key, label, value }]
+export const dsrAdjustments = (record = {}) => {
+  const layout = record?.templateSnapshot?.layout || {};
+  return [
+    { key: 'excessShortAmount', flag: 'showExcessShort', label: 'Manual Excess / Short' },
+    { key: 'roundingOffAmount', flag: 'showRoundingOff', label: 'Rounding Off' },
+  ].filter((a) => layout[a.flag] === true || Number(record?.[a.key] || 0) !== 0)
+    .map((a) => ({ key: a.key, label: a.label, value: Number(record?.[a.key] || 0) }));
+};

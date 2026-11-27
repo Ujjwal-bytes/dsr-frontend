@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply font-sans bg-white text-slate-900 antialiased;
+    font-feature-settings: 'tnum' 1, 'lnum' 1; /* aligned numerals in tables, totals and KPI figures */
+  }
+  h1, h2, h3, h4 { @apply font-semibold tracking-tight; }
+  :focus-visible { @apply outline-none ring-2 ring-primary-500 ring-offset-2; }
+  input[type='checkbox'], input[type='radio'] { accent-color: theme('colors.primary.700'); }
+}
+
+@layer components {
+  /* ---------- Buttons: pills ---------- */
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-helper font-semibold leading-none transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-primary-700 text-white shadow-sm hover:bg-primary-800; }
+  .btn-secondary { @apply btn border border-primary-700/50 bg-white text-primary-800 hover:bg-primary-50; }
+  .btn-ghost { @apply btn px-3 text-slate-600 hover:bg-slate-100 hover:text-slate-900; }
+  .btn-danger { @apply btn bg-rose-600 text-white hover:bg-rose-700; }
+  /* Row / table actions: a 36 px minimum touch target on phones only; from the sm breakpoint up the compact desktop density is kept. */
+  .btn-touch { @apply min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0; }
+  .btn-icon { @apply inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:border-primary-300 hover:text-primary-800 disabled:opacity-50; }
+
+  /* ---------- Fields ---------- */
+  .input { @apply w-full rounded-control border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-body text-slate-900 placeholder:text-slate-400 transition-colors focus:border-primary-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-500/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500; }
+  .select { @apply input pr-9; }
+  .label { @apply mb-1.5 block text-helper font-semibold text-slate-700; }
+  .section-title { @apply text-caption font-semibold uppercase tracking-wider text-slate-500; }
+
+  /* ---------- Surfaces ---------- */
+  .card { @apply rounded-card border border-slate-200/70 bg-white shadow-card; }
+  .card-pad { @apply card p-5; }
+  .kpi-card { @apply card flex min-h-[148px] flex-col justify-between p-5; }
+  .kpi-card-hero { @apply flex min-h-[148px] flex-col justify-between rounded-card p-5 text-white shadow-card; background: linear-gradient(145deg, theme('colors.primary.800') 0%, theme('colors.primary.600') 100%); }
+
+  /* ---------- Tables ---------- */
+  .th { @apply px-3 py-3 align-bottom text-caption font-semibold uppercase tracking-wider text-slate-500; }
+  .td { @apply px-3 py-3 text-table text-slate-700; }
+
+  /* ---------- Badges: pills ---------- */
+  .badge { @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption font-semibold leading-none; }
+}
+
+/* Hatched fill used for "pending" series in charts */
+.hatch {
+  background-image: repeating-linear-gradient(135deg, theme('colors.slate.300') 0 2px, transparent 2px 6px);
+}
+
+/* Scrollbars */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: theme('colors.slate.300'); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: theme('colors.slate.400'); }
