@@ -1,6 +1,7 @@
 // The "Excess / Short & Adjustments" box (pure, unit-tested): which of its fields a DSR shows and with which value. Which fields and codes exist comes from
 // config/adjustmentBox.js. Nothing here changes a total or what is sent: the entry form still keeps the three collection modes in `collections`.
 import { ADJUSTMENT_BOX } from '../config/adjustmentBox.js';
+import { signedAmountProblem } from './customerMaster.js';
 
 const nonZero = (v) => {
   const n = Number(v);
@@ -52,4 +53,22 @@ export const boxOfRecord = (record, config = ADJUSTMENT_BOX) => {
   const collectionCodes = [...(layout.collectionModes || []).map((m) => m.key), ...Object.keys(collectionAmounts)];
   return visibleBoxFields({ layout, collectionCodes, saved, keepSavedReference: true }, config)
     .map((f) => ({ ...f, value: amount(f.kind === 'collection' ? saved[f.code] : saved[f.id]) }));
+};
+
+// The one "Total" row at the bottom of the box (display only: no total, stored value, report or export uses it; not added to Total Collection).
+// `fields` are the box's visible fields, `valueOf(f)` their value: the typed text on the entry form, the saved number in a read-only view
+// (boxOfRecord: `(f) => f.value`). Returns the sum of ALL of them, signed values as they are (a negative reduces it); null while any value is invalid (not a
+// number, more than 2 decimals, or negative where only a non-negative amount is allowed), so a mistyped amount is never shown as 0; undefined when no field
+// is visible (no row). Summed in paise, so 0.1 + 0.2 is 0.30.
+const invalidAmount = (v, f) => {
+  if (typeof v === 'number') return !Number.isFinite(v);
+  if (signedAmountProblem(v, f.label)) return true;
+  return f.kind !== 'manual' && Number(v) < 0;
+};
+export const boxTotal = (fields = [], valueOf = (f) => f.value) => {
+  if (fields.length === 0) return undefined;
+  const values = fields.map((f) => valueOf(f));
+  if (fields.some((f, i) => invalidAmount(values[i], f))) return null;
+  const paise = values.reduce((s, v) => s + Math.round(amount(v) * 100), 0);
+  return paise === 0 ? 0 : paise / 100; // never -0
 };

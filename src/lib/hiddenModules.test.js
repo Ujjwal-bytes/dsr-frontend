@@ -1,4 +1,4 @@
-// Audit Log is temporarily hidden from navigation and Role Master is shown again; their routes and guards must stay in place.
+// Role Master and Audit Log are both shown in navigation; each link follows its route guard, and the routes and guards stay in place.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,31 +14,32 @@ const sourceFiles = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMa
   return /\.jsx?$/.test(e.name) && !/\.test\.js$/.test(e.name) ? [p] : [];
 });
 
-test('Role Master is shown in navigation; Audit Log stays hidden', () => {
-  assert.deepEqual(NAV_VISIBLE, { roleMaster: true, auditLog: false });
+test('Role Master and Audit Log are both shown in navigation', () => {
+  assert.deepEqual(NAV_VISIBLE, { roleMaster: true, auditLog: true });
 });
 
-test('every link to /admin/roles or /admin/audit is behind its visibility flag', () => {
+test('every link to /admin/roles or /admin/audit is behind its visibility flag and its permission', () => {
   const links = sourceFiles(src).flatMap((file) => fs.readFileSync(file, 'utf8').split('\n')
     .filter((line) => /(to|href|navigate\()\W{0,3}['"`]\/admin\/(roles|audit)\b/.test(line))
     .map((line) => [path.relative(src, file).replace(/\\/g, '/'), line.trim()]));
   assert.equal(links.length, 2, JSON.stringify(links));
-  for (const [file, line] of links) {
-    assert.equal(file, 'components/Sidebar.jsx');
-    assert.match(line, /NAV_VISIBLE\.(roleMaster|auditLog) && (roleCode === 'ADMIN' && )?hasPermission\('(ROLE|AUDIT)_READ'\)/);
-  }
+  for (const [file] of links) assert.equal(file, 'components/Sidebar.jsx');
   // The Role Master link follows its route guard (Admin only), so a non-Admin given ROLE_READ never gets a link to an access-denied page.
   assert.ok(links.some(([, line]) => /NAV_VISIBLE\.roleMaster && roleCode === 'ADMIN' && hasPermission\('ROLE_READ'\)/.test(line)));
+  // The Audit Log link: its flag and AUDIT_READ, the same permission as its route guard and GET /api/audit-logs.
+  assert.match(read('components/Sidebar.jsx'), /const showAudit = NAV_VISIBLE\.auditLog && hasPermission\('AUDIT_READ'\);/);
+  assert.ok(links.some(([, line]) => /\{showAudit && <Item to="\/admin\/audit"/.test(line)));
 });
 
-test('the routes and their admin guards are kept (hiding a link is not access control)', () => {
+test('the routes and their guards are kept: Role Master Admin-only, Audit Log AUDIT_READ (hiding a link is not access control)', () => {
   const app = read('App.jsx');
   assert.match(app, /path="\/admin\/roles" element={<Guard allowed={isAdmin}><RolesPage \/><\/Guard>}/);
-  assert.match(app, /path="\/admin\/audit" element={<Guard allowed={isAdmin}><AuditLog \/><\/Guard>}/);
+  assert.match(app, /path="\/admin\/audit" element={<Guard allowed={hasPermission\('AUDIT_READ'\)}><AuditLog \/><\/Guard>}/);
 });
 
-test('unrelated administration entries are still shown', () => {
+test('unrelated administration entries are still shown, to admin-area users only', () => {
   const sidebar = read('components/Sidebar.jsx');
-  for (const to of ['/admin/templates', '/admin/users']) assert.match(sidebar, new RegExp(`hasPermission\\('[A-Z_]+'\\) && <Item to="${to}"`));
+  for (const to of ['/admin/templates', '/admin/users']) assert.match(sidebar, new RegExp(`isAdminArea && hasPermission\\('[A-Z_]+'\\) && <Item to="${to}"`));
+  assert.match(sidebar, /isAdminArea && masters\.length > 0/);
   assert.match(sidebar, /masters\.map\(/);
 });

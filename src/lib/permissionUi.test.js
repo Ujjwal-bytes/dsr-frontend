@@ -32,7 +32,7 @@ const ROUTES = [
   ['/admin/templates', (u) => adminArea(u) && has(u, 'TEMPLATE_READ')],
   ...MASTERS.map(([to, p]) => [to, (u) => adminArea(u) && has(u, `${p}_READ`)]),
   ['/admin/roles', (u) => u.roleCode === 'ADMIN'],
-  ['/admin/audit', (u) => u.roleCode === 'ADMIN'],
+  ['/admin/audit', (u) => has(u, 'AUDIT_READ')], // Admin through its bypass; any other role only if it was given AUDIT_READ
 ];
 const ruleFor = (href) => {
   const p = href.split(/[?#]/)[0];
@@ -98,7 +98,7 @@ test('every link shown to a user opens a page that user may use (sidebar, header
 });
 
 test('sidebar entries per permission: each menu item appears exactly for the users who may open it', () => {
-  const MENU = { '/outlet/dsr/new': 'New DSR', '/outlet/dsr': 'DSR List', '/checker/verification': 'Verification Queue', '/reports': 'Reports', '/admin/users': 'Users', '/admin/templates': 'Templates', '/admin/roles': 'Roles' };
+  const MENU = { '/outlet/dsr/new': 'New DSR', '/outlet/dsr': 'DSR List', '/checker/verification': 'Verification Queue', '/reports': 'Reports', '/admin/users': 'Users', '/admin/templates': 'Templates', '/admin/roles': 'Roles', '/admin/audit': 'Audit Log' };
   const wrong = [];
   for (const u of USERS) {
     const nav = /<nav[^>]*aria-label="Sections"[^>]*>(.*?)<\/nav>/s.exec(pages.get(`${u.name}|/dashboard`))[1];
@@ -106,7 +106,6 @@ test('sidebar entries per permission: each menu item appears exactly for the use
       const shown = new RegExp(`href="${to}"`).test(nav);
       if (shown !== ruleFor(to)(u)) wrong.push(`${u.name}: ${label} ${shown ? 'shown' : 'missing'}`);
     }
-    assert.doesNotMatch(nav, /href="\/admin\/audit"/, `${u.name}: Audit Log stays hidden`);
   }
   assert.deepEqual(wrong, []);
 });

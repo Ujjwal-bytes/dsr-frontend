@@ -66,6 +66,8 @@ const Sidebar = ({ onNavigate, onClose }) => {
   const { pathname } = useLocation();
   const roleCode = user?.roleCode;
   const isAdminArea = roleCode === 'ADMIN' || hasPermission('USER_READ');
+  // The Audit Log follows AUDIT_READ alone (the same rule as its route guard and its API), so it can open the Administration section on its own.
+  const showAudit = NAV_VISIBLE.auditLog && hasPermission('AUDIT_READ');
   const masters = MASTERS.filter((m) => hasPermission(m.perm));
   const mastersActive = masters.some((m) => pathname.startsWith(m.to));
   const [mastersOpen, setMastersOpen] = useState(mastersActive);
@@ -96,16 +98,16 @@ const Sidebar = ({ onNavigate, onClose }) => {
           </div>
         </div>
 
-        {isAdminArea && (
+        {(isAdminArea || showAudit) && (
           <div>
             <SectionLabel>Administration</SectionLabel>
             <div className="space-y-0.5">
-              {hasPermission('TEMPLATE_READ') && <Item to="/admin/templates" icon={FileCog} onNavigate={onNavigate}>Templates</Item>}
-              {hasPermission('USER_READ') && <Item to="/admin/users" icon={Users} onNavigate={onNavigate}>Users</Item>}
+              {isAdminArea && hasPermission('TEMPLATE_READ') && <Item to="/admin/templates" icon={FileCog} onNavigate={onNavigate}>Templates</Item>}
+              {isAdminArea && hasPermission('USER_READ') && <Item to="/admin/users" icon={Users} onNavigate={onNavigate}>Users</Item>}
               {/* Same rule as the /admin/roles route guard (Admin only), so the link never leads to an access-denied page. */}
               {NAV_VISIBLE.roleMaster && roleCode === 'ADMIN' && hasPermission('ROLE_READ') && <Item to="/admin/roles" icon={ShieldCheck} onNavigate={onNavigate}>Roles</Item>}
 
-              {masters.length > 0 && (
+              {isAdminArea && masters.length > 0 && (
                 <div>
                   <button
                     type="button"
@@ -141,7 +143,7 @@ const Sidebar = ({ onNavigate, onClose }) => {
                 </div>
               )}
 
-              {NAV_VISIBLE.auditLog && hasPermission('AUDIT_READ') && <Item to="/admin/audit" icon={ScrollText} onNavigate={onNavigate}>Audit Log</Item>}
+              {showAudit && <Item to="/admin/audit" icon={ScrollText} onNavigate={onNavigate}>Audit Log</Item>}
             </div>
           </div>
         )}

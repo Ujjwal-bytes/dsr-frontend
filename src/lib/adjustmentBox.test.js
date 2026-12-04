@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { visibleBoxFields, boxOfRecord, gridCollectionRows, boxCollectionCodes, boxHint } from './adjustmentBox.js';
+import { visibleBoxFields, boxOfRecord, gridCollectionRows, boxCollectionCodes, boxHint, boxTotal } from './adjustmentBox.js';
 import { ADJUSTMENT_BOX } from '../config/adjustmentBox.js';
 import { collectionRows } from './dsrEntry.js';
 import { bundle, fwd } from './appRender.testutil.js';
@@ -170,4 +170,105 @@ export const view = (record) => renderToStaticMarkup(<DsrView data={{ record, de
     assert.doesNotMatch(outside, new RegExp(label), `${label} not in the summary or elsewhere`);
     assert.equal((box.match(new RegExp(`>${label}<`, 'g')) || []).length, 1, `${label} once, in the box`);
   }
+});
+
+// ---- One "Total" row at the bottom of the box (display only) -----------------------------------------------------------------------------------------------------
+const codesOf = (layout) => layout.collectionModes.map((m) => m.key);
+const totalOf = (layout, typed) => boxTotal(visibleBoxFields({ layout, collectionCodes: codesOf(layout) }), (f) => typed[f.code || f.id]);
+const totalCell = (html) => (html.match(/data-testid="adjustment-box-total"[\s\S]*?<dd[^>]*>([^<]*)<\/dd>/) || [])[1];
+// The old subtotal rows' labels and helper texts as whole elements (the field hints still say "Counted in Total Collection.", with a full stop).
+const OLD_ROWS = />Counted in Total Collection<|>Recorded for reference only<|>Included in Total Collection<|>Not part of any total<|data-subtotal|adjustment-box-subtotals|aria-label="Subtotals"/;
+const BOX_RENDER = `import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { AdjustmentBoxFields } from ${fwd('components/AdjustmentBox.jsx')};
+import DsrView from ${fwd('components/DsrView.jsx')};
+export const box = (fields, values) => renderToStaticMarkup(<AdjustmentBoxFields fields={fields} valueOf={(f) => values[f.code || f.id]} onChange={() => {}} />);
+export const view = (record) => renderToStaticMarkup(<DsrView data={{ record, details: [], attachments: [], taxColumns: [] }} onDownload={() => {}} />);
+`;
+
+test('the Total row comes from the one config; the old subtotal groups are gone', () => {
+  assert.deepEqual(ADJUSTMENT_BOX.total, { label: 'Total', hint: 'Sum of the amounts in this box. Display only; not added to Total Collection.' });
+  assert.equal(ADJUSTMENT_BOX.groups, undefined);
+  for (const f of ADJUSTMENT_BOX.fields) assert.equal(f.group, undefined, f.id);
+});
+
+test('one total of ALL visible fields, signed: Layout B (all 7) vs Layout A (Discounts, Advance, Credit Sale)', () => {
+  const typed = { ADVANCE: '100', ADVANCE_ADJUST: '25.5', CREDIT_SALE: '1000', excessShortAmount: '-4.5', roundingOffAmount: '0.25', tips: '75', discountsComplimentary: '20' };
+  // -4.5 + 0.25 + 75 + 20 + 100 + 25.5 + 1000
+  assert.equal(totalOf(LAYOUT_B, typed), 1216.25);
+  // Layout A: hidden fields are not counted even though typed values exist: 20 + 100 + 1000.
+  assert.equal(totalOf(LAYOUT_A, typed), 1120);
+  // Negatives reduce the total, and it can go below zero; never -0; blank means 0; summed in paise.
+  assert.equal(totalOf(LAYOUT_B, { excessShortAmount: '-500', roundingOffAmount: '-0.5', ADVANCE: '100' }), -400.5);
+  assert.ok(Object.is(totalOf(LAYOUT_B, { excessShortAmount: '-1', roundingOffAmount: '1' }), 0));
+  assert.equal(totalOf(LAYOUT_B, {}), 0);
+  assert.equal(totalOf(LAYOUT_B, { ADVANCE: '0.1', CREDIT_SALE: '0.2' }), 0.3);
+});
+
+test('no visible field: no Total row', () => {
+  assert.equal(boxTotal([], () => '1'), undefined);
+  assert.equal(boxTotal(visibleBoxFields({ layout: {}, collectionCodes: ['CASH', 'UPI'] }), () => '1'), undefined);
+});
+
+test('an invalid value in ANY field shows the Total as "—" (null) until fixed', () => {
+  const base = { ADVANCE: '100', CREDIT_SALE: '50', excessShortAmount: '-2', tips: '5' };
+  for (const [key, bad] of [
+    ['excessShortAmount', 'abc'], ['excessShortAmount', '-'], ['roundingOffAmount', '1.234'], ['tips', '-5'], ['discountsComplimentary', '1e3'],
+    ['ADVANCE', '-1'], ['ADVANCE_ADJUST', 'x'], ['CREDIT_SALE', '10.001'],
+  ]) assert.equal(totalOf(LAYOUT_B, { ...base, [key]: bad }), null, `${key}=${bad}`);
+  assert.equal(totalOf(LAYOUT_B, { ...base, excessShortAmount: '-2.50' }), 152.5, 'fixed: the total is back');
+  // An invalid value in a field the template hides does not matter (it is not in the box).
+  assert.equal(totalOf(LAYOUT_A, { ...base, tips: 'abc' }), 150);
+});
+
+test('entry form box: the Total row under the inputs follows the typed values on every render (live), "—" for an invalid value, minus sign and Indian grouping', async () => {
+  const mod = await bundle(BOX_RENDER);
+  const fieldsB = visibleBoxFields({ layout: LAYOUT_B, collectionCodes: codesOf(LAYOUT_B) });
+  const first = mod.box(fieldsB, { ADVANCE: '100000', CREDIT_SALE: '23456.7', excessShortAmount: '-10.5', roundingOffAmount: '0.25' });
+  assert.ok(first.indexOf('data-testid="adjustment-box-total"') > first.indexOf('id="col-CREDIT_SALE"'), 'under the inputs');
+  assert.match(first, /<dl class="[^"]*border-t[^"]*"[^>]*data-testid="adjustment-box-total"/, 'under a thin divider');
+  assert.equal(totalCell(first), '1,23,446.45');
+  assert.match(first, />Total<\/span>[\s\S]*?Sum of the amounts in this box\. Display only; not added to Total Collection\./);
+  assert.equal((first.match(/data-testid="adjustment-box-total"/g) || []).length, 1, 'exactly one total row');
+  assert.doesNotMatch(first, OLD_ROWS, 'old subtotal rows are gone');
+  // The user types: Advance changes, Tips gets a value -> the total changes.
+  assert.equal(totalCell(mod.box(fieldsB, { ADVANCE: '100', CREDIT_SALE: '23456.7', excessShortAmount: '-10.5', roundingOffAmount: '0.25', tips: '10' })), '23,556.45');
+  // Negative total: minus sign.
+  assert.equal(totalCell(mod.box(fieldsB, { excessShortAmount: '-1234567.5', ADVANCE: '7' })), '-12,34,560.50');
+  // Mid-typing an invalid amount: "—".
+  assert.equal(totalCell(mod.box(fieldsB, { ADVANCE: '100', excessShortAmount: '-' })), '—');
+  // Layout A: Discounts + Advance + Credit Sale only (Advance Adjust and Tips are not shown, so not counted).
+  const fieldsA = visibleBoxFields({ layout: LAYOUT_A, collectionCodes: codesOf(LAYOUT_A) });
+  assert.equal(totalCell(mod.box(fieldsA, { ADVANCE: '1', ADVANCE_ADJUST: '99', CREDIT_SALE: '2', tips: '50', discountsComplimentary: '3' })), '6.00');
+  // No visible field: no row.
+  assert.doesNotMatch(mod.box([], {}), /adjustment-box-total/);
+  // The entry form passes the live form state (the same valueOf the inputs use) to the box: no separate copy that could lag behind.
+  assert.match(read('../pages/outlet/DSREntry.jsx'), /valueOf=\{\(f\) => \(f\.kind === 'collection' \? collections\[f\.code\] : f\.kind === 'manual' \? adjustments\[f\.id\] : f\.id === 'tips' \? tips : discounts\)\}/);
+});
+
+test('read-only views (DSR List "View", checker review; same component) show the Total from the saved values', async () => {
+  const mod = await bundle(BOX_RENDER);
+  const html = mod.view(recordB);
+  const box = html.slice(html.indexOf('data-testid="adjustment-box"'));
+  // Saved: -4.50 + 0.25 + 75 + 20 + 250.50 + 300 + 1,200 = 1,841.25.
+  assert.equal(totalCell(box), '1,841.25');
+  assert.ok(box.indexOf('data-testid="adjustment-box-total"') > box.indexOf('data-field="creditSale"'), 'at the bottom of the box');
+  assert.doesNotMatch(html, OLD_ROWS, 'old subtotal rows are gone');
+  // Negative total from saved values.
+  const neg = mod.view({ ...recordB, tips: 0, discountsComplimentary: 0, excessShortAmount: -1234567.5, roundingOffAmount: -0.5 });
+  assert.equal(totalCell(neg), '-12,32,817.50');
+  // Layout A record: Discounts 20 + Advance 10 (+ Credit Sale 0); saved Tips / manual amounts of 0 are not shown.
+  const a = mod.view({ ...recordB, templateSnapshot: { layout: LAYOUT_A }, collections: [{ modeKey: 'CASH', amount: 5 }, { modeKey: 'ADVANCE', amount: 10 }], tips: 0, excessShortAmount: 0, roundingOffAmount: 0 });
+  assert.equal(totalCell(a), '30.00');
+  // Nothing else changed: the saved Total collection is shown as before, and the box total appears nowhere outside the box.
+  assert.match(html, /Total collection[\s\S]*?2,750\.50/);
+  assert.doesNotMatch(html.slice(0, html.indexOf('data-testid="adjustment-box"')), /adjustment-box-total|Sum of the amounts in this box/);
+});
+
+test('the box total is not in the entry form summary and changes no calculation', () => {
+  const entry = read('../pages/outlet/DSREntry.jsx');
+  const aside = entry.slice(entry.indexOf('aria-label="DSR summary"'), entry.indexOf('Before you {submitLabel'));
+  assert.doesNotMatch(aside, /boxTotal|AdjustmentBoxTotal|Sum of the amounts in this box/);
+  assert.doesNotMatch(entry, /boxTotal|boxSubtotals/, 'the form computes nothing new; the box renders the row from the same valueOf');
+  assert.doesNotMatch(read('./dsrEntry.js'), /boxTotal|boxSubtotals/);
 });

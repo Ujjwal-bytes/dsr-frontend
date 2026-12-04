@@ -1,7 +1,7 @@
-// TEMPORARY: modules hidden from navigation until they are ready to be shown to users. This only removes the menu entries:
-// the routes (/admin/roles, /admin/audit), their admin route guards, the backend APIs and permission checks, and audit logging are unchanged.
-// Hiding a link is not access control. Set a flag back to true to show the entry again.
+// Switches for menu entries that can be hidden from navigation while a module is not ready to be shown to users. A false flag only removes the
+// menu entry: the route, its route guard, the backend API and its permission check are unchanged. Hiding a link is not access control.
+// Both modules are shown: Role Master since 2026-10-27, Audit Log since 2026-12-04.
 export const NAV_VISIBLE = {
   roleMaster: true,
-  auditLog: false,
+  auditLog: true,
 };

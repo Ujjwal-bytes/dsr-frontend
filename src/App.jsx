@@ -51,7 +51,8 @@ const ProtectedLayout = ({ requiredPermission }) => {
         {/* Administration (the server enforces the same permissions on every call) */}
         <Route path="/admin/users" element={<Guard allowed={adminArea && hasPermission('USER_READ')}><UserMaster /></Guard>} />
         <Route path="/admin/roles" element={<Guard allowed={isAdmin}><RolesPage /></Guard>} />
-        <Route path="/admin/audit" element={<Guard allowed={isAdmin}><AuditLog /></Guard>} />
+        {/* Same rule as the sidebar link and GET /api/audit-logs: AUDIT_READ (Admin through its bypass). */}
+        <Route path="/admin/audit" element={<Guard allowed={hasPermission('AUDIT_READ')}><AuditLog /></Guard>} />
         <Route path="/admin/templates" element={<Guard allowed={adminArea && hasPermission('TEMPLATE_READ')}><TemplateManager /></Guard>} />
         <Route path="/admin/locations" element={master('locations', 'LOCATION_READ')} />
         <Route path="/admin/brands" element={master('brands', 'BRAND_READ')} />

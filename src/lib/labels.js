@@ -1,5 +1,6 @@
 // Presentation-only labels. Stored values (role codes, permission codes, audit actions, entity names) are never
-// changed; these helpers only turn them into readable text.
+// changed; these helpers only turn them into readable text. ACTION_LABELS and ENTITY_LABELS are also kept in backend/src/config/auditLabels.js
+// (used by the Audit Log export); backend/src/tests/auditLogView.test.js keeps the two lists equal.
 
 const ACRONYMS = new Set(['DSR', 'GL', 'ID', 'CSV', 'URL', 'SAP', 'UPI']);
 
@@ -38,6 +39,7 @@ export const sortPermissions = (codes = []) =>
 export const ACTION_LABELS = {
   LOGIN: 'Login',
   REPORT_EXPORTED: 'Report Exported',
+  AUDIT_EXPORTED: 'Audit Log Exported',
   DSR_CREATED: 'DSR Created',
   DSR_UPDATED: 'DSR Updated',
   DSR_SUBMITTED: 'DSR Submitted',
@@ -45,6 +47,7 @@ export const ACTION_LABELS = {
   DSR_SENT_BACK: 'DSR Sent Back',
   DSR_VERIFIED: 'DSR Verified',
   DSR_POSTED: 'DSR Posted',
+  DSR_SELF_APPROVAL_DENIED: 'Own DSR Approval Refused',
   POSTED_ATTACHMENT_UPDATED: 'Posted Slip Updated',
   ATTACHMENT_ADDED_AFTER_SUBMIT: 'Document Added After Submit',
   ATTACHMENT_UPLOADED: 'Document Uploaded',
@@ -54,13 +57,15 @@ export const ACTION_LABELS = {
   MASTER_UPDATED: 'Master Updated',
   MASTER_DEACTIVATED: 'Master Deactivated',
   MASTER_REACTIVATED: 'Master Reactivated',
+  MASTER_DEACTIVATION_BLOCKED: 'Deactivation Refused',
+  ROLE_PERMISSIONS_UPDATED: 'Role Permissions Updated',
 };
 export const actionLabel = (code) => ACTION_LABELS[code] || titleCase(code) || '—';
 
 // Coarse tone for audit actions: green = completion, amber = send back, neutral otherwise.
 export const actionTone = (code = '') => {
   if (code === 'DSR_POSTED' || code === 'DSR_VERIFIED') return 'success';
-  if (code === 'DSR_SENT_BACK') return 'warning';
+  if (code === 'DSR_SENT_BACK' || code === 'DSR_SELF_APPROVAL_DENIED' || code === 'MASTER_DEACTIVATION_BLOCKED') return 'warning';
   if (code.endsWith('DEACTIVATED')) return 'danger';
   return 'neutral';
 };
@@ -73,6 +78,7 @@ export const ENTITY_LABELS = {
   TEMPLATE: 'Template',
   OUTLET: 'Outlet',
   REPORT: 'Report',
+  AUDIT_LOG: 'Audit Log',
   locations: 'Location',
   brands: 'Brand',
   'business-areas': 'Business Area',

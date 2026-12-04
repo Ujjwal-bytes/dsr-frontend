@@ -27,11 +27,11 @@ const as = (key, fn) => { globalThis.__user = USERS[key]; return fn(); };
 const rolesLink = (html) => /href="\/admin\/roles"/.test(html);
 const DENIED = /You do not have access to this page/;
 
-test('the sidebar shows Role Master (Roles) to an Admin, linking to /admin/roles; Audit Log stays hidden', () => {
+test('the sidebar shows Role Master (Roles) and the Audit Log to an Admin', () => {
   const html = as('admin', () => sidebar.html());
   assert.ok(rolesLink(html));
   assert.match(html, /href="\/admin\/roles"[^>]*>.*?<span class="truncate">Roles<\/span>/s);
-  assert.doesNotMatch(html, /href="\/admin\/audit"/, 'Audit Log is not unhidden');
+  assert.match(html, /href="\/admin\/audit"[^>]*>.*?<span class="truncate">Audit Log<\/span>/s, 'Audit Log is shown');
   for (const to of ['/admin/users', '/admin/templates']) assert.match(html, new RegExp(`href="${to}"`));
 });
 
@@ -54,7 +54,7 @@ test('direct URL /admin/roles: an Admin gets Role Master; every other role gets 
   }
 });
 
-test('Audit Log keeps its own Admin-only route guard (unchanged, still reachable only by URL)', () => {
+test('Audit Log route guard: AUDIT_READ (Admin through its bypass); a viewer is refused', () => {
   globalThis.__path = '/admin/audit';
   assert.doesNotMatch(as('admin', () => app.html()), DENIED);
   assert.match(as('viewer', () => app.html()), DENIED);
