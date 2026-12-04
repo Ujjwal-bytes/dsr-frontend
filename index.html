@@ -2,9 +2,17 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DSR Management System — Enterprise Revenue Portal</title>
+    <!-- The BRAND_ placeholders are filled from src/config/brand.js by the brand plugin in vite.config.js. -->
+    <title>%BRAND_APP_NAME% — %BRAND_APP_TAGLINE%</title>
+    <meta name="description" content="%BRAND_APP_DESCRIPTION%" />
+    <meta name="application-name" content="%BRAND_APP_NAME%" />
+    <meta name="apple-mobile-web-app-title" content="%BRAND_APP_NAME%" />
+    <meta name="theme-color" content="%BRAND_THEME_COLOR%" />
+    <link rel="icon" href="%BRAND_FAVICON_ICO%" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="%BRAND_FAVICON_SVG%" />
+    <link rel="icon" type="image/png" sizes="32x32" href="%BRAND_FAVICON_PNG_32%" />
+    <link rel="apple-touch-icon" sizes="180x180" href="%BRAND_APPLE_TOUCH_ICON%" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -14,5 +22,3 @@
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
-
-

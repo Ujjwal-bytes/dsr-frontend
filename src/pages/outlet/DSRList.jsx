@@ -11,7 +11,6 @@ import { PageHeader, EmptyState } from '../../components/ui';
 import MultiSelect from '../../components/MultiSelect';
 import Modal from '../../components/Modal';
 import DsrView from '../../components/DsrView';
-import { usePostedSlips } from '../../components/PostedSlips';
 import { usePagedList } from '../../lib/usePagedList';
 import { downloadAttachment } from '../../lib/download';
 import { num, fmtDate, errMsg } from '../../lib/format';
@@ -74,7 +73,7 @@ const DSRList = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const searchKey = searchParams.toString();
 
-  // APPLIED filters come from the URL (header search, dashboards and reports link here); the form edits a draft until Apply.
+  // APPLIED filters come from the URL (dashboards and reports link here); the form edits a draft until Apply.
   const applied = useMemo(() => parseListQuery(searchParams), [searchKey]);
   const [draft, setDraft] = useState(applied);
   const [moreOpen, setMoreOpen] = useState(() => secondaryCount(applied) > 0);
@@ -170,7 +169,7 @@ const DSRList = () => {
       notify.error(errMsg(err, 'Failed to load the DSR'));
     }
   };
-  const slips = usePostedSlips(detail?.record?._id, () => open(detail.record._id));
+  const documentAdded = (document) => setDetail((d) => (d && d.record._id === document.dsrRecordId ? { ...d, attachments: [...d.attachments, document] } : d));
 
   const submit = async (row) => {
     const ok = await notify.confirm({
@@ -494,9 +493,8 @@ const DSRList = () => {
               data={detail}
               correctionHint={canEdit(detail.record) ? 'Correct the DSR, then resubmit it for verification.' : undefined}
               onDownload={(a) => downloadAttachment(a).catch((e) => notify.error(errMsg(e, 'Download failed')))}
-              renderAttachmentActions={detail.record.status === 'POSTED' && hasPermission('DSR_UPDATE') ? slips.renderActions : undefined}
+              onDocumentAdded={documentAdded}
             />
-            {detail.record.status === 'POSTED' && hasPermission('DSR_UPDATE') && slips.addControl}
           </>
         )}
       </Modal>

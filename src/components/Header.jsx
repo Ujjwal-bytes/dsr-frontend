@@ -1,26 +1,28 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Search, Bell, Menu, Store } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Bell, Menu, Store, CalendarDays, ChevronRight, Plus, ClipboardCheck } from 'lucide-react';
 import API from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { canUseVerificationQueue } from '../lib/access';
 import { duplicateNames, outletDisplay } from '../lib/reportsView';
+import { breadcrumbFor } from '../config/routeTitles';
+import { headerDate, quickAction, queueBadge, profileRole } from '../lib/headerNav';
 
 const POLL_MS = 60000;
 
-// Rounded header bar: menu button (mobile), global search, outlet switcher, attention bell, user.
+// Header bar. Left: menu button (mobile), breadcrumb (config/routeTitles.js) and today's date in India.
+// Right: outlet switcher, the role's quick action (lib/headerNav.js), attention bell, user with their role.
 const Header = ({ onMenu }) => {
   const { user, selectedOutlet, switchOutlet, hasPermission } = useAuth();
   const navigate = useNavigate();
-  const [query, setQuery] = useState('');
+  const { pathname } = useLocation();
   const [attention, setAttention] = useState(0);
-  const searchRef = useRef(null);
+  const [now, setNow] = useState(() => new Date());
 
   const assignedOutlets = user?.outletAccess || [];
   // Outlets by name; the code is added only where two assigned outlets share a name (and is always in the tooltip).
   const sameName = duplicateNames(assignedOutlets);
   const outletName = (o) => `${outletDisplay(o, sameName).name}${o.provisionalLocation === true ? ' · provisional location' : ''}`;
-  const canSearchDsrs = hasPermission('DSR_READ'); // the same permission that guards /outlet/dsr
   const isChecker = canUseVerificationQueue(hasPermission); // the checker bell opens the Verification Queue
   // The maker bell opens the DSR List and counts from /reports/dashboard, both of which need DSR_READ.
   const isMaker = !isChecker && hasPermission('DSR_UPDATE') && hasPermission('DSR_READ');
@@ -44,47 +46,49 @@ const Header = ({ onMenu }) => {
     return () => { stop = true; clearInterval(t); };
   }, [isChecker, isMaker]);
 
-  // "/" focuses the search box unless the user is typing in a field.
+  // The date rolls over at midnight in India even if the tab stays open.
   useEffect(() => {
-    const onKey = (e) => {
-      const tag = (e.target.tagName || '').toLowerCase();
-      if (e.key === '/' && searchRef.current && !['input', 'textarea', 'select'].includes(tag) && !e.target.isContentEditable) {
-        e.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const t = setInterval(() => setNow(new Date()), 60000);
+    return () => clearInterval(t);
   }, []);
 
-  const submit = (e) => {
-    e.preventDefault();
-    const q = query.trim();
-    navigate(q ? `/outlet/dsr?search=${encodeURIComponent(q)}` : '/outlet/dsr');
-  };
+  const trail = breadcrumbFor(pathname);
+  const action = quickAction(user, hasPermission, pathname);
+  // "Open queue" reuses the bell's count: for a checker that is the number of SUBMITTED DSRs (no extra request).
+  const badge = action?.key === 'queue' ? queueBadge(attention) : null;
+  const ActionIcon = action?.key === 'queue' ? ClipboardCheck : Plus;
+  const actionTitle = action ? `${action.label}${badge ? ` (${attention} submitted DSR${attention === 1 ? '' : 's'} waiting)` : ''}` : '';
+  const role = profileRole(user);
 
   return (
     <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-slate-100 bg-white px-4 py-3 sm:px-6 lg:px-8">
       <button onClick={onMenu} aria-label="Open menu" title="Open menu" className="btn-icon lg:hidden"><Menu className="h-4 w-4" /></button>
 
-      {/* The search opens the DSR List, so it is offered only to users who may open it (otherwise an empty spacer keeps the layout). */}
-      {!canSearchDsrs ? <div className="min-w-0 flex-1" /> : (
-      <form onSubmit={submit} role="search" className="relative min-w-0 flex-1 sm:max-w-md">
-        <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-        <input
-          ref={searchRef}
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search DSRs by outlet or collection no."
-          aria-label="Search DSRs"
-          className="w-full rounded-full border border-slate-200 bg-slate-50 py-2.5 pl-11 pr-12 text-body text-slate-800 placeholder:text-slate-400 focus:border-primary-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-500/20"
-        />
-        <kbd className="pointer-events-none absolute right-3.5 top-1/2 hidden -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-caption font-semibold text-slate-500 sm:block">/</kbd>
-      </form>
-      )}
+      {/* Where the user is (small: every page has its own large heading) and today's date. Phones show only the last part of the
+          breadcrumb; the date is hidden on phones and between 1024 and 1279px, where the sidebar leaves the least room. */}
+      {/* h-11 = the 44px of the search box this replaced, so the header keeps its height (69px). */}
+      <div className="flex h-11 min-w-0 flex-1 items-center gap-3">
+        {trail.length > 0 && (
+          <nav aria-label="Breadcrumb" className="min-w-[4rem]">
+            <ol className="flex min-w-0 items-center gap-1.5 text-table">
+              {trail.map((label, i) => (i === trail.length - 1 ? (
+                <li key={label} aria-current="page" className="min-w-0 truncate font-semibold text-slate-800">{label}</li>
+              ) : (
+                <li key={label} className="hidden shrink-0 items-center gap-1.5 text-slate-500 sm:flex">
+                  {label}
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
+                </li>
+              )))}
+            </ol>
+          </nav>
+        )}
+        <span className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap border-l border-slate-200 pl-3 text-helper text-slate-400 md:flex lg:hidden xl:flex" title="Today (India time)">
+          <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{headerDate(now)}</span>
+        </span>
+      </div>
 
-      <div className="ml-auto flex items-center gap-2.5 sm:gap-3">
+      <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
         {assignedOutlets.length > 0 && (
           <label className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1.5 pl-3 pr-2 md:flex">
             <Store className="h-4 w-4 text-primary-700" />
@@ -95,7 +99,7 @@ const Header = ({ onMenu }) => {
                 const target = assignedOutlets.find((o) => o._id === e.target.value);
                 if (target) switchOutlet(target);
               }}
-              className="max-w-[210px] cursor-pointer truncate bg-transparent text-helper font-semibold text-slate-800 focus:outline-none"
+              className="max-w-[150px] cursor-pointer truncate xl:max-w-[210px] bg-transparent text-helper font-semibold text-slate-800 focus:outline-none"
               title={selectedOutlet ? outletDisplay(selectedOutlet).code : undefined}
             >
               {assignedOutlets.map((o) => (
@@ -103,6 +107,23 @@ const Header = ({ onMenu }) => {
               ))}
             </select>
           </label>
+        )}
+
+        {action && (
+          <Link
+            to={action.to}
+            className="btn-primary relative h-10 w-10 shrink-0 px-0 sm:w-auto sm:px-4"
+            aria-label={actionTitle}
+            title={actionTitle}
+          >
+            <ActionIcon className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden whitespace-nowrap sm:inline">{action.label}</span>
+            {badge && (
+              <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-white px-1 text-[10px] font-bold text-primary-800 ring-2 ring-primary-700 sm:static sm:ring-0" aria-hidden="true">
+                {badge}
+              </span>
+            )}
+          </Link>
         )}
 
         {(isChecker || isMaker) && (
@@ -121,13 +142,14 @@ const Header = ({ onMenu }) => {
           </button>
         )}
 
-        <div className="flex items-center gap-3 pl-1">
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-100 text-body font-bold text-primary-800" aria-hidden="true">
+        {/* The role under the name; the email is only in the tooltip. */}
+        <div className="flex min-w-0 items-center gap-3 pl-1" title={[user?.name, role, user?.email].filter(Boolean).join(' · ')}>
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-100 text-body font-bold text-primary-800" aria-hidden="true">
             {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
           </span>
-          <div className="hidden min-w-0 leading-tight sm:block">
+          <div className="hidden min-w-0 max-w-[160px] leading-tight xl:block">
             <div className="truncate text-body font-semibold text-slate-900">{user?.name}</div>
-            <div className="truncate text-helper text-slate-500">{user?.email}</div>
+            <div className="truncate text-helper text-slate-500" data-testid="header-role">{role}</div>
           </div>
         </div>
       </div>

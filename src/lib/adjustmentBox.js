@@ -1,0 +1,55 @@
+// The "Excess / Short & Adjustments" box (pure, unit-tested): which of its fields a DSR shows and with which value. Which fields and codes exist comes from
+// config/adjustmentBox.js. Nothing here changes a total or what is sent: the entry form still keeps the three collection modes in `collections`.
+import { ADJUSTMENT_BOX } from '../config/adjustmentBox.js';
+
+const nonZero = (v) => {
+  const n = Number(v);
+  return v !== '' && v !== undefined && v !== null && Number.isFinite(n) && n !== 0;
+};
+const amount = (v) => {
+  const n = v === '' || v === undefined || v === null ? 0 : Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+// The collection codes that belong in the box (and so never in the Collection grid).
+export const boxCollectionCodes = (config = ADJUSTMENT_BOX) => config.fields.filter((f) => f.kind === 'collection').map((f) => f.code);
+const inBox = (key, config) => boxCollectionCodes(config).includes(String(key).toUpperCase());
+
+// Collection rows of the grid: every row except the box's codes (matched by code, never by label).
+export const gridCollectionRows = (rows = [], config = ADJUSTMENT_BOX) => rows.filter((r) => !inBox(r.key, config));
+
+// layout: the template's layout (showTips, showDiscounts, showExcessShort, showRoundingOff).
+// collectionCodes: the codes the DSR offers here (entry form: its collection rows; a saved view: the template's modes and the saved modes).
+// saved: { fieldId or collection code: saved value } so a saved non-zero amount is never hidden.
+// keepSavedReference: also show a saved non-zero Tips / Discounts the template no longer shows (read-only views, as before).
+// Returns the visible fields of the box, in the config's order.
+export const visibleBoxFields = ({ layout = {}, collectionCodes = [], saved = {}, keepSavedReference = false }, config = ADJUSTMENT_BOX) => {
+  const codes = new Set(collectionCodes.map((c) => String(c).toUpperCase()));
+  return config.fields.filter((f) => {
+    if (f.kind === 'collection') return codes.has(f.code) || nonZero(saved[f.code]);
+    if (f.kind === 'manual') return layout?.[f.flag] === true || nonZero(saved[f.id]);
+    return layout?.[f.flag] === true || (keepSavedReference && nonZero(saved[f.id]));
+  });
+};
+
+// The box's one-line hint, naming only the fields it shows.
+export const boxHint = (fields = []) => {
+  const modes = fields.filter((f) => f.kind === 'collection').map((f) => f.label);
+  const others = fields.some((f) => f.kind !== 'collection');
+  const list = modes.length > 1 ? `${modes.slice(0, -1).join(', ')} and ${modes.at(-1)}` : modes[0];
+  return [
+    modes.length ? `${list} ${modes.length > 1 ? 'count' : 'counts'} in Total Collection.` : '',
+    others ? `${modes.length ? 'The other amounts are' : 'These amounts are'} recorded for reference and are not part of any total.` : '',
+  ].filter(Boolean).join(' ');
+};
+
+// A saved DSR (DSR List "View", checker review): the visible fields with their saved values (0 when empty).
+export const boxOfRecord = (record, config = ADJUSTMENT_BOX) => {
+  const layout = record?.templateSnapshot?.layout || {};
+  const collectionAmounts = Object.fromEntries((record?.collections || []).map((c) => [c.modeKey, c.amount]));
+  const saved = { ...collectionAmounts };
+  for (const f of config.fields) if (f.kind !== 'collection') saved[f.id] = record?.[f.id];
+  const collectionCodes = [...(layout.collectionModes || []).map((m) => m.key), ...Object.keys(collectionAmounts)];
+  return visibleBoxFields({ layout, collectionCodes, saved, keepSavedReference: true }, config)
+    .map((f) => ({ ...f, value: amount(f.kind === 'collection' ? saved[f.code] : saved[f.id]) }));
+};

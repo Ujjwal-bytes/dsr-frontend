@@ -34,6 +34,14 @@ export const fmtDateTime = (d) => {
     : '—';
 };
 
+// The same format always in India time, whatever the browser's zone.
+export const fmtDateTimeIndia = (d) => {
+  const x = d ? validDate(d) : null;
+  return x
+    ? x.toLocaleString('en-GB', { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' })
+    : '—';
+};
+
 export const isoDay = (d) => {
   const x = d ? validDate(d) : null;
   return x ? x.toISOString().slice(0, 10) : '';

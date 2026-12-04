@@ -1,23 +1,27 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, FilePlus2, FileText, ClipboardCheck, BarChart3, FileCog, Users, ShieldCheck, Database,
   ScrollText, LogOut, ChevronDown, Store, Receipt, Package, Wallet, Contact, Percent, BookOpen, Building2, Briefcase, MapPin, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import API from '../lib/api';
 import { NAV_VISIBLE } from '../lib/hiddenModules';
 import { canUseVerificationQueue } from '../lib/access';
+import { APP_NAME, LOGO_SRC } from '../config/brand';
 
-export const Logo = ({ className = '' }) => (
+// The product logo and name (both from config/brand.js). `onDark` is for the login page's dark green brand panel.
+// When the name is shown beside it the image is decorative (alt=""), so screen readers do not read the name twice;
+// with `showName={false}` the logo stands alone and carries the name as its alt text.
+export const Logo = ({ className = '', onDark = false, showName = true }) => (
   <div className={`flex items-center gap-3 ${className}`}>
-    <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-700 text-white shadow-sm">
-      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M5 4h6a8 8 0 0 1 0 16H5z" />
-        <path d="M9 9h2.5a3 3 0 0 1 0 6H9" />
-      </svg>
-    </span>
-    <span className="text-card font-bold tracking-tight text-slate-900">DSR Portal</span>
+    <img
+      src={LOGO_SRC}
+      alt={showName ? '' : APP_NAME}
+      width={40}
+      height={40}
+      className={`h-10 w-10 shrink-0 rounded-[9px] ${onDark ? 'ring-1 ring-white/25' : 'shadow-sm'}`}
+    />
+    {showName && <span className={`text-card font-bold tracking-tight ${onDark ? 'text-white' : 'text-slate-900'}`}>{APP_NAME}</span>}
   </div>
 );
 
@@ -65,16 +69,6 @@ const Sidebar = ({ onNavigate, onClose }) => {
   const masters = MASTERS.filter((m) => hasPermission(m.perm));
   const mastersActive = masters.some((m) => pathname.startsWith(m.to));
   const [mastersOpen, setMastersOpen] = useState(mastersActive);
-  // The environment card shows the database the API is ACTUALLY connected to (it used to be hard-coded to dsr_management, so a test or
-  // other environment looked like the live one). Name and host come from the Admin-only diagnostics; the public health check only says
-  // whether the database is connected.
-  const [db, setDb] = useState(null);
-  useEffect(() => {
-    if (!isAdminArea) return undefined;
-    let cancelled = false;
-    API.get(roleCode === 'ADMIN' ? '/health/details' : '/health').then((res) => { if (!cancelled) setDb(res.data.data.database || null); }).catch(() => { if (!cancelled) setDb({ connected: false }); });
-    return () => { cancelled = true; };
-  }, [isAdminArea, roleCode]);
 
   return (
     <aside className="flex h-full w-[248px] flex-col bg-white" aria-label="Main navigation">
@@ -164,16 +158,6 @@ const Sidebar = ({ onNavigate, onClose }) => {
           </button>
         </div>
       </nav>
-
-      {/* Environment card (decorative pattern is pure CSS); administrators only */}
-      {isAdminArea && <div
-        className="relative mt-4 hidden overflow-hidden rounded-card bg-forest-800 p-4 text-white [@media(min-height:900px)]:block"
-        style={{ backgroundImage: 'radial-gradient(circle at 85% 0%, rgba(77,174,123,0.35) 0, transparent 55%), radial-gradient(circle at 0% 100%, rgba(42,148,96,0.3) 0, transparent 50%)' }}
-      >
-        <span className="badge bg-white/15 text-primary-100">LOCAL</span>
-        <div className="mt-3 text-body font-semibold leading-snug">MongoDB database</div>
-        <div className="mt-0.5 text-caption text-primary-100">{db === null ? 'Checking…' : db.connected ? (db.name ? `${db.name} · ${db.host}` : 'Connected') : 'Not connected'}</div>
-      </div>}
     </aside>
   );
 };

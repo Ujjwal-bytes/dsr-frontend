@@ -1,5 +1,5 @@
 // DSR List: the URL <-> filter mapping, the API parameters and display helpers (pure, unit-tested).
-// The URL is the single source of truth for the APPLIED filters, so links from the header search, the dashboards and the Reports page
+// The URL is the single source of truth for the APPLIED filters, so links from the dashboards and the Reports page
 // (/outlet/dsr?status=SENT_BACK, ?search=<outlet code>&fromDate=…&toDate=…) open the list already filtered, and Back / Forward work.
 import { DATE_TYPE_LABELS } from './dsrFilters.js';
 import { joinMulti } from './multiSelect.js';

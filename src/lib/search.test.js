@@ -1,4 +1,4 @@
-// Search wiring on the client: what the list hook sends and the header search.
+// Search wiring on the client: what the list hook sends and the list search boxes (the header has none).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -40,11 +40,8 @@ test('every list search box is wired to the paged-list search (masters, users, a
   assert.equal(emptyKind({ search: 'x', status: '' }), 'filtered');
 });
 
-test('header search: trimmed, opens the DSR List search, and is only offered with DSR_READ (the permission guarding /outlet/dsr)', () => {
+test('the header has no search box: no search form, no "/" shortcut; the DSR List keeps its own search', () => {
   const header = read('components/Header.jsx');
-  assert.match(header, /const q = query\.trim\(\);\s*navigate\(q \? `\/outlet\/dsr\?search=\$\{encodeURIComponent\(q\)\}` : '\/outlet\/dsr'\)/);
-  assert.match(header, /const canSearchDsrs = hasPermission\('DSR_READ'\)/);
-  assert.match(header, /\{!canSearchDsrs \? <div className="min-w-0 flex-1" \/> : \(\s*<form onSubmit=\{submit\} role="search"/);
-  assert.match(header, /e\.key === '\/' && searchRef\.current/, 'the "/" shortcut does nothing without a search box');
-  assert.match(read('App.jsx'), /path="\/outlet\/dsr" element=\{<Guard allowed=\{hasPermission\('DSR_READ'\)\}>/);
+  assert.ok(!/role="search"|type="search"|searchRef|Search DSRs|e\.key === '\/'/.test(header), 'header search remnants');
+  assert.match(read('pages/outlet/DSRList.jsx'), /role="search" aria-label="Search and filter DSRs"/);
 });

@@ -46,6 +46,7 @@ export const ACTION_LABELS = {
   DSR_VERIFIED: 'DSR Verified',
   DSR_POSTED: 'DSR Posted',
   POSTED_ATTACHMENT_UPDATED: 'Posted Slip Updated',
+  ATTACHMENT_ADDED_AFTER_SUBMIT: 'Document Added After Submit',
   ATTACHMENT_UPLOADED: 'Document Uploaded',
   ATTACHMENT_REPLACED: 'Document Replaced',
   ATTACHMENT_DELETED: 'Document Deleted',

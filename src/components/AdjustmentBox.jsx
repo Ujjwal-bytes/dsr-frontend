@@ -1,0 +1,67 @@
+import React from 'react';
+import AmountInput from './AmountInput';
+import { num } from '../lib/format';
+import { ADJUSTMENT_BOX } from '../config/adjustmentBox';
+import { FIELD_IDS } from '../lib/dsrEntry';
+
+// Input id of each box field: the existing ids of the manual adjustments, tips and discounts (error links and tests rely on them), `col-<code>` for a
+// collection mode, as in the Collection grid.
+export const boxInputId = (f) => (f.kind === 'collection' ? `col-${f.code}` : f.id === 'tips' ? 'tips' : f.id === 'discountsComplimentary' ? 'disc' : FIELD_IDS[f.id]);
+
+const NO_SPINNER = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+
+// The box's fields on the DSR entry form, in the config's order. `fields` is lib/adjustmentBox visibleBoxFields(). `valueOf(f)` gives the typed text,
+// `onChange(f, text)` stores it (a collection code into `collections`, so Total Collection and the saved collections[] are as before). `errorOf(f)` is the
+// field's validation message; `notOffered(f)` is true for a saved collection mode that the template no longer offers.
+export const AdjustmentBoxFields = ({ fields, valueOf, onChange, errorOf = () => undefined, notOffered = () => false }) => (
+  <ul className="grid gap-x-6 gap-y-4 md:grid-cols-2" data-testid="adjustment-box">
+    {fields.map((f) => {
+      const inputId = boxInputId(f);
+      const err = errorOf(f);
+      const stale = notOffered(f);
+      return (
+        <li key={f.id} data-field={f.id} className="min-w-0">
+          <label className="label" htmlFor={inputId}>{f.label}</label>
+          <AmountInput
+            id={inputId}
+            signed={f.kind === 'manual'}
+            value={valueOf(f) ?? ''}
+            onChange={(v) => onChange(f, v)}
+            invalid={Boolean(err)}
+            describedBy={`${inputId}-help`}
+            className={`${f.kind === 'manual' ? '' : NO_SPINNER} ${err ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20' : ''}`}
+          />
+          {err
+            ? <p id={`${inputId}-help`} className="mt-1 text-helper font-medium text-rose-700">{err}</p>
+            : <p id={`${inputId}-help`} className="mt-1 text-caption text-slate-500">
+                {f.hint}{f.kind === 'manual' ? ' Up to 2 decimals; blank means 0.' : ''}
+              </p>}
+          {stale && <p className="mt-0.5 text-caption text-amber-700">No longer offered. Clear it to remove it from this DSR.</p>}
+        </li>
+      );
+    })}
+  </ul>
+);
+
+// The same box, read-only, on a saved DSR (DSR List "View", checker review). `fields` is lib/adjustmentBox boxOfRecord(record).
+export const AdjustmentBoxView = ({ fields }) => {
+  if (!fields || fields.length === 0) return null;
+  return (
+    <section aria-labelledby="adjustment-box-title" data-testid="adjustment-box">
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h4 id="adjustment-box-title" className="text-body font-semibold text-slate-900">{ADJUSTMENT_BOX.title}</h4>
+      </div>
+      <dl className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
+        {fields.map((f) => (
+          <div key={f.id} data-field={f.id} className="flex items-baseline justify-between gap-6 px-4 py-2 text-table text-slate-700">
+            <dt className="min-w-0">
+              <span className="block">{f.label}</span>
+              <span className="block text-caption text-slate-500">{f.hint}</span>
+            </dt>
+            <dd className="shrink-0 tabular-nums">{num(f.value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+};

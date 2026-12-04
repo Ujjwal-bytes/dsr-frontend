@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useLocation, Link } from 'react-router-dom';
 import { Store, Upload, Save, Send, Paperclip, MessageSquareWarning, ArrowLeft, AlertCircle, CheckCircle2, Circle, RefreshCw, Trash2, Info, Plus, Lock } from 'lucide-react';
 import DownloadButton from '../../components/DownloadButton';
+import DocumentMeta from '../../components/DocumentMeta';
+import AddDocument from '../../components/AddDocument';
 import API from '../../lib/api';
 import { downloadAttachment } from '../../lib/download';
 import { ATTACHMENT_ACCEPT, ATTACHMENT_FORMATS, attachmentProblem, fileTypeLabel, deleteBlockReason, uploadEach, uploadPercent, progressLabel } from '../../lib/attachments';
@@ -13,6 +15,9 @@ import { ExcessShortValue } from '../../components/DsrView';
 import { signedAmountText, signedAmountValue, signedAmountProblem } from '../../lib/customerMaster';
 import AmountInput from '../../components/AmountInput';
 import CollectionEntry from '../../components/CollectionEntry';
+import { AdjustmentBoxFields } from '../../components/AdjustmentBox';
+import { ADJUSTMENT_BOX } from '../../config/adjustmentBox';
+import { visibleBoxFields, gridCollectionRows, boxHint } from '../../lib/adjustmentBox';
 import { num, errMsg, isoDay, fmtDate, fmtDateTime } from '../../lib/format';
 import { outletLabel as formatOutlet } from '../../lib/labels';
 import ProvisionalBadge from '../../components/ProvisionalBadge';
@@ -51,15 +56,21 @@ const Required = () => <><span className="text-rose-600" aria-hidden="true">*</s
 const FieldError = ({ id, children }) => (children ? <p id={id} className="mt-1 flex items-start gap-1 text-helper font-medium text-rose-700"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{children}</p> : null);
 const invalidCls = (bad) => (bad ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20' : '');
 
-// One attached document: its name and type, then Download, Replace and Delete (display mode: Download only).
-const DocumentRow = ({ document, blockReason, busy, onDownload, onReplace, onDelete, readOnly = false }) => (
+// One attached document: its name and type, then Download, Replace and Delete (display mode: Download only). A document added after submission
+// keeps Download only, also when the DSR is sent back: the server refuses to replace or delete it.
+export const DocumentRow = ({ document, blockReason, busy, onDownload, onReplace, onDelete, readOnly = false }) => {
+  const fixed = readOnly || Boolean(document.addedAfterSubmit);
+  return (
   <li className="flex flex-wrap items-center gap-2 text-table">
     <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-    <span className="min-w-0 flex-1 truncate font-medium text-slate-800" title={document.originalName}>{document.originalName}</span>
-    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-caption font-semibold text-slate-600">{fileTypeLabel(document.originalName)}</span>
+    <span className="min-w-0 flex-1 truncate font-medium text-slate-800" title={document.originalName}>
+      {document.originalName}
+      {fixed && <DocumentMeta document={document} />}
+    </span>
+    {!fixed && <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-caption font-semibold text-slate-600">{fileTypeLabel(document.originalName)}</span>}
     <span className="flex shrink-0 items-center gap-1.5">
       <DownloadButton name={document.originalName} onDownload={onDownload} className="btn-secondary btn-touch px-2 py-1" />
-      {!readOnly && <>
+      {!fixed && <>
       <label className={`btn-secondary btn-touch cursor-pointer px-2 py-1 focus-within:ring-2 focus-within:ring-primary-500 focus-within:ring-offset-2 ${busy ? 'pointer-events-none opacity-50' : ''}`} title={`Replace ${document.originalName}`}>
         <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> <span className="hidden sm:inline">Replace</span>
         <input type="file" className="sr-only" disabled={busy} accept={ATTACHMENT_ACCEPT} onChange={onReplace} aria-label={`Replace ${document.originalName}`} />
@@ -76,9 +87,11 @@ const DocumentRow = ({ document, blockReason, busy, onDownload, onReplace, onDel
       </button>
       </>}
     </span>
-    {!readOnly && blockReason && <span className="w-full pl-5 text-caption text-slate-500">{blockReason}</span>}
+    {!fixed && blockReason && <span className="w-full pl-5 text-caption text-slate-500">{blockReason}</span>}
+    {!readOnly && document.addedAfterSubmit && <span className="w-full pl-5 text-caption text-slate-500">Added after submit: it cannot be replaced or deleted.</span>}
   </li>
-);
+  );
+};
 
 const DSREntry = () => {
   const { id } = useParams(); // present for a saved DSR: editable while SAVED / SENT_BACK, display mode otherwise
@@ -150,7 +163,7 @@ const DSREntry = () => {
           setRevenue(Object.fromEntries(details.map((d) => [d.revenueCode, String(d.amount)])));
           const savedAmounts = Object.fromEntries((record.collections || []).map((c) => [c.modeKey, String(c.amount)]));
           setCollections(savedAmounts);
-          setCollectionView(initialCollectionView(collectionRows(options, record.collections), savedAmounts));
+          setCollectionView(initialCollectionView(gridCollectionRows(collectionRows(options, record.collections)), savedAmounts));
           setTips(record.tips ? String(record.tips) : '');
           setDiscounts(record.discountsComplimentary ? String(record.discountsComplimentary) : '');
           setAdjustments({ excessShortAmount: signedAmountText(record.excessShortAmount), roundingOffAmount: signedAmountText(record.roundingOffAmount) });
@@ -302,6 +315,16 @@ const DSREntry = () => {
 
   // The manual adjustments this DSR's template shows. A saved non-zero amount stays visible (and editable) even if the template no longer shows the section.
   const shownAdjustments = layout ? ADJUSTMENT_FIELDS.filter((a) => layout.layout?.[a.flag] || Number(existing?.record?.[a.key] || 0) !== 0) : [];
+  // The "Excess / Short & Adjustments" box (config/adjustmentBox.js): the manual adjustments above, Tips and Discounts by the template's switches, and the
+  // Advance / Advance Adjust / Credit Sale collection modes this DSR offers (display mode: also those its template offered). Those modes stay in `collections`,
+  // so Total Collection and the saved collections[] are exactly as before; they are only left out of the Collection grid.
+  const boxFields = layout ? visibleBoxFields({
+    layout: layout.layout,
+    collectionCodes: [...collectionLines.map((m) => m.key), ...(readOnly ? (layout.layout?.collectionModes || []).map((m) => m.key) : [])],
+    saved: { excessShortAmount: existing?.record?.excessShortAmount, roundingOffAmount: existing?.record?.roundingOffAmount },
+  }) : [];
+  const gridLines = gridCollectionRows(collectionLines);
+  const boxCollectionLabels = boxFields.filter((f) => f.kind === 'collection').map((f) => f.label);
   const today = businessTodayKey(); // re-read on every render, so a form left open past midnight IST moves on with the day
   const rules = {
     businessDate, today, outletId, taxProblems: calc.taxProblems, hasVariation, variationRemarks, revenueDocuments: revenueDocumentCount(documents), required,
@@ -574,8 +597,6 @@ const DSREntry = () => {
     ? (location.state.submitted === 'resubmitted' ? RESUBMITTED_MESSAGE : SUBMITTED_MESSAGE) : null;
   const existingNote = editing && existing && location.state?.existing && !submittedNote ? existingDsrMessage(existing.record.status) : null;
   const submitLabel = resubmitting ? 'Resubmit' : 'Submit';
-  const showTips = layout.layout.showTips;
-  const showDiscounts = layout.layout.showDiscounts;
   let step = 0;
   const next = () => { step += 1; return step; };
 
@@ -814,82 +835,58 @@ const DSREntry = () => {
             </div>
           </Section>
 
-          <Section step={next()} id="sec-collection" locked={readOnly} title="Collection" hint="Enter an amount for each way the day's revenue was collected. Leave the rest blank.">
+          <Section
+            step={next()}
+            id="sec-collection"
+            locked={readOnly}
+            title="Collection"
+            hint={`Enter an amount for each way the day's revenue was collected. Leave the rest blank.${boxCollectionLabels.length ? ` Total collection also counts ${boxCollectionLabels.join(', ')}, entered in ${ADJUSTMENT_BOX.title}.` : ''}`}
+          >
             <CollectionEntry
-              rows={collectionLines}
-              visibleRows={visibleCollectionRows(collectionLines, collectionView)}
+              rows={gridLines}
+              visibleRows={visibleCollectionRows(gridLines, collectionView)}
               onlyEntered={Boolean(collectionView)}
-              enteredCount={enteredKeys(collectionLines, collections).length}
+              enteredCount={enteredKeys(gridLines, collections).length}
               collections={collections}
               onAmount={(key, v) => { setDirty(true); setCollections((c) => ({ ...c, [key]: v })); }}
               onShowAll={() => setCollectionView(null)}
-              onShowEntered={() => setCollectionView(enteredKeys(collectionLines, collections))}
+              onShowEntered={() => setCollectionView(enteredKeys(gridLines, collections))}
               totalCollection={figures.totalCollection}
               excessShort={figures.excessShort}
               noneAvailable={collectionLines.length === 0}
             />
           </Section>
 
-          {(showTips || showDiscounts) && (
-            <Section step={next()} id="sec-recon" locked={readOnly} title="Tips and discounts" hint="Recorded for reference only; not part of any total.">
-              <div className="grid gap-4 md:grid-cols-2">
-                {showTips && (
-                  <div>
-                    <label className="label" htmlFor="tips">Tips</label>
-                    <AmountInput id="tips" value={tips} onChange={edit(setTips)} />
-                  </div>
-                )}
-                {showDiscounts && (
-                  <div>
-                    <label className="label" htmlFor="disc">Discounts / complimentary</label>
-                    <AmountInput id="disc" value={discounts} onChange={edit(setDiscounts)} describedBy="disc-help" />
-                    <p id="disc-help" className="mt-1 text-caption text-slate-500">Not posted.</p>
-                  </div>
-                )}
-              </div>
+          {/* One box: Manual Excess / Short, Rounding Off, Tips, Discounts / Complimentary, Advance, Advance Adjust, Credit Sale (each only where the template
+              shows it). Hidden when none is shown. */}
+          {boxFields.length > 0 && (
+            <Section step={next()} id="sec-adjustments" locked={readOnly} title={ADJUSTMENT_BOX.title} hint={boxHint(boxFields)}>
+              <AdjustmentBoxFields
+                fields={boxFields}
+                valueOf={(f) => (f.kind === 'collection' ? collections[f.code] : f.kind === 'manual' ? adjustments[f.id] : f.id === 'tips' ? tips : discounts)}
+                onChange={(f, v) => {
+                  setDirty(true);
+                  if (f.kind === 'collection') setCollections((c) => ({ ...c, [f.code]: v }));
+                  else if (f.kind === 'manual') setAdjustments((x) => ({ ...x, [f.id]: v }));
+                  else if (f.id === 'tips') setTips(v);
+                  else setDiscounts(v);
+                }}
+                // A format error shows as soon as the text is invalid (not only after Save), so a mistyped amount is never mistaken for 0.
+                errorOf={(f) => {
+                  if (f.kind !== 'manual') return undefined;
+                  const live = signedAmountProblem(adjustments[f.id], f.label);
+                  return issueOf(f.id) || (live ? `${live}.` : undefined);
+                }}
+                notOffered={(f) => f.kind === 'collection' && collectionLines.some((m) => m.key === f.code && !m.selectable)}
+              />
             </Section>
           )}
-
-          {shownAdjustments.map((a) => {
-            // A format error shows as soon as the text is invalid (not only after Save), so a mistyped amount is never mistaken for 0.
-            const live = signedAmountProblem(adjustments[a.key], a.label);
-            const err = issueOf(a.key) || (live ? `${live}.` : undefined);
-            const inputId = FIELD_IDS[a.key];
-            return (
-              <Section
-                key={a.key}
-                step={next()}
-                id={`sec-${a.key}`}
-                locked={readOnly}
-                title={a.label}
-                hint={a.key === 'excessShortAmount'
-                  ? 'Enter the excess (positive) or short (negative) amount to record. Separate from the calculated Excess / Short, which is unchanged.'
-                  : 'Enter the rounding-off amount: positive or negative. Recorded for reference; not part of any total.'}
-              >
-                <div className="max-w-xs">
-                  <label className="label" htmlFor={inputId}>{a.label}</label>
-                  <AmountInput
-                    id={inputId}
-                    signed
-                    value={adjustments[a.key]}
-                    onChange={(v) => { setDirty(true); setAdjustments((x) => ({ ...x, [a.key]: v })); }}
-                    invalid={Boolean(err)}
-                    describedBy={`${inputId}-help`}
-                    className={invalidCls(err)}
-                  />
-                  {err ? <FieldError id={`${inputId}-help`}>{err}</FieldError> : (
-                    <p id={`${inputId}-help`} className="mt-1 text-caption text-slate-500">Positive, zero or negative, up to 2 decimals. Blank means 0.</p>
-                  )}
-                </div>
-              </Section>
-            );
-          })}
 
           <Section
             step={next()}
             id="sec-docs"
             title="Documents"
-            hint={readOnly ? 'The documents attached to this DSR.' : `The Revenue Document is required before you can submit. Everything else is optional, and you can add as many files as you need. ${ATTACHMENT_FORMATS} up to 10 MB each.`}
+            hint={readOnly ? 'The documents attached to this DSR. Supporting documents that arrive later can still be added.' : `The Revenue Document is required before you can submit. Everything else is optional, and you can add as many files as you need. ${ATTACHMENT_FORMATS} up to 10 MB each.`}
           >
             <div className="space-y-3">
               {DOCUMENT_SLOTS.map((slot) => {
@@ -940,6 +937,7 @@ const DSREntry = () => {
                 );
               })}
             </div>
+            {readOnly && <AddDocument key={id} record={existing.record} onAdded={(document) => setDocuments((d) => (document.dsrRecordId === existingRef.current?.record._id ? [...d, document] : d))} />}
           </Section>
 
           <Section step={next()} id="sec-remarks" locked={readOnly} title="Variation and remarks">
@@ -1004,11 +1002,7 @@ const DSREntry = () => {
               <div className="flex items-baseline justify-between gap-4 border-t border-slate-100 pt-2"><dt className="font-semibold text-slate-900">Gross revenue</dt><dd className="text-card font-semibold tabular-nums text-slate-900">{num(figures.gross)}</dd></div>
               <div className="flex justify-between gap-4 text-slate-600"><dt>Total collection</dt><dd className="tabular-nums">{num(figures.totalCollection)}</dd></div>
               <div className="flex items-baseline justify-between gap-4 border-t border-slate-100 pt-2"><dt className="font-semibold text-slate-900">Excess / short</dt><dd className="font-semibold"><ExcessShortValue value={figures.excessShort} /></dd></div>
-              {shownAdjustments.map((a) => (
-                <div key={a.key} className="flex justify-between gap-4 text-slate-600"><dt>{a.label}</dt><dd className="tabular-nums">{signedAmountProblem(adjustments[a.key], a.label) ? <span className="font-semibold text-rose-700">Invalid</span> : num(signedAmountValue(adjustments[a.key]))}</dd></div>
-              ))}
             </dl>
-            {shownAdjustments.length > 0 && <p className="mt-2 text-caption text-slate-500">Manual adjustments are recorded separately and are not part of any total.</p>}
             {!readOnly && <p className="mt-3 text-caption text-slate-500">Preview only: the server recalculates every figure when you save.</p>}
           </div>
 

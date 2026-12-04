@@ -158,8 +158,8 @@ test('wiring: Customer Master page, Outlet customer picker, collection mode mapp
   const reports = fs.readFileSync(new URL('../pages/reports/ReportsPage.jsx', import.meta.url), 'utf8');
   assert.match(reports, /Manual Excess \/ Short/);
   const entry = fs.readFileSync(new URL('../pages/outlet/DSREntry.jsx', import.meta.url), 'utf8');
-  assert.ok(entry.indexOf('id="sec-recon"') < entry.indexOf('shownAdjustments.map((a) => {'), 'the new sections come right after Tips');
-  assert.ok(entry.indexOf('shownAdjustments.map((a) => {') < entry.indexOf('id="sec-docs"'));
+  assert.ok(entry.indexOf('id="sec-collection"') < entry.indexOf('id="sec-adjustments"'), 'the adjustments box comes right after Collection');
+  assert.ok(entry.indexOf('id="sec-adjustments"') < entry.indexOf('id="sec-docs"'));
 });
 
 test('revenue head customer tab: an inactive mode\'s customer can only be cleared (and the clear undone), never changed', () => {
@@ -200,8 +200,10 @@ test('manual amounts: invalid text is an error, never a silent 0; negatives and 
   assert.match(input, /signed \? \(\s*<input\s+id=\{id\}\s+type="text"/);
   assert.match(input, /\) : \(\s*<input\s+id=\{id\}\s+type="number"\s+inputMode="decimal"\s+min="0"/);
   const entry = fs.readFileSync(new URL('../pages/outlet/DSREntry.jsx', import.meta.url), 'utf8');
-  assert.match(entry, /const live = signedAmountProblem\(adjustments\[a\.key\], a\.label\);/, 'the error shows while typing, not only on Save');
-  assert.match(entry, /signedAmountProblem\(adjustments\[a\.key\], a\.label\) \? <span className="font-semibold text-rose-700">Invalid<\/span>/, 'the summary never shows an invalid amount as 0');
+  assert.match(entry, /const live = signedAmountProblem\(adjustments\[f\.id\], f\.label\);/, 'the error shows while typing, not only on Save');
+  // The summary shows totals only: the manual adjustments (and their live error) are in the Excess / Short & Adjustments box alone.
+  const summary = entry.slice(entry.indexOf('aria-label="DSR summary"'));
+  assert.doesNotMatch(summary, /shownAdjustments|Manual adjustments are recorded separately|>Invalid</);
 });
 
 test('Customer Master subtitle describes only the Customer Master', () => {

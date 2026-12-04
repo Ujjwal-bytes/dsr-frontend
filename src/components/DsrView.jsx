@@ -2,12 +2,17 @@ import React from 'react';
 import { Paperclip, MessageSquareWarning } from 'lucide-react';
 import StatusBadge from './StatusBadge';
 import DownloadButton from './DownloadButton';
+import DocumentMeta from './DocumentMeta';
+import AddDocument from './AddDocument';
 import { num, fmtDate, fmtDateTime } from '../lib/format';
 import { dsrOutlet } from '../lib/labels';
-import { dsrTimeline, excessShort, dsrAdjustments } from '../lib/dsrDetail';
-import { fileTypeLabel, groupDocuments } from '../lib/attachments';
+import { dsrTimeline, excessShort } from '../lib/dsrDetail';
+import { groupDocuments } from '../lib/attachments';
 import { revenueDocumentReferences, collectionNumberOf } from '../lib/dsrEntry';
 import ProvisionalBadge from './ProvisionalBadge';
+import { AdjustmentBoxView } from './AdjustmentBox';
+import { ADJUSTMENT_BOX } from '../config/adjustmentBox';
+import { boxOfRecord, gridCollectionRows } from '../lib/adjustmentBox';
 
 const Meta = ({ label, children }) => (
   <div className="min-w-0">
@@ -43,8 +48,9 @@ export const ExcessShortValue = ({ value, className = '' }) => {
 // Read-only presentation of a DSR, shared by the maker's list, the checker's review and the viewer.
 // Order follows how a DSR is checked: what needs attention, the totals that must agree, the breakdowns behind them, the evidence
 // (documents, remarks) and finally the history. Revenue Document and Collection Number are always rendered, whatever the status.
-// `correctionHint` (maker only) tells the reader what to do with a sent-back DSR.
-const DsrView = ({ data, onDownload, renderAttachmentActions, correctionHint }) => {
+// `correctionHint` (maker only) tells the reader what to do with a sent-back DSR. `onDocumentAdded(document)` offers "Add document" on a submitted or
+// posted DSR to the users who may add one.
+const DsrView = ({ data, onDownload, onDocumentAdded, correctionHint }) => {
   const { record, details = [], attachments = [], taxColumns = [] } = data;
   const snap = record.templateSnapshot;
   const hasItems = details.some((d) => d.itemCode);
@@ -55,10 +61,10 @@ const DsrView = ({ data, onDownload, renderAttachmentActions, correctionHint }) 
   const revenueRefs = revenueDocumentReferences(record);
   const collectionNo = collectionNumberOf(record);
   const collections = record.collections || [];
+  // Advance, Advance Adjust and Credit Sale are listed in the Excess / Short & Adjustments box, not again under Collection; Total collection still counts them.
+  const gridCollections = gridCollectionRows(collections.map((c) => ({ ...c, key: c.modeKey })));
+  const box = boxOfRecord(record);
   const timeline = dsrTimeline(record);
-  const showTips = snap?.layout?.showTips || record.tips > 0;
-  const showDiscounts = snap?.layout?.showDiscounts || record.discountsComplimentary > 0;
-  const adjustments = dsrAdjustments(record);
   const cols = hasItems ? 6 : 5;
 
   return (
@@ -179,26 +185,17 @@ const DsrView = ({ data, onDownload, renderAttachmentActions, correctionHint }) 
           <SectionTitle>Collection</SectionTitle>
           <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
             {collections.length === 0 && <div className="px-4 py-2 text-table text-slate-500">No collection entered.</div>}
-            {collections.map((c) => <Row key={c.modeKey} label={c.modeLabel} value={c.amount} />)}
+            {gridCollections.map((c) => <Row key={c.modeKey} label={c.modeLabel} value={c.amount} />)}
             <Row label="Total collection" value={record.totalCollection} strong />
+            {box.some((f) => f.kind === 'collection') && (
+              <div className="px-4 py-2 text-caption text-slate-500">Includes {box.filter((f) => f.kind === 'collection').map((f) => f.label).join(', ')} from {ADJUSTMENT_BOX.title}.</div>
+            )}
           </div>
         </section>
       </div>
 
-      {(showTips || showDiscounts) && (
-        <dl className="grid gap-x-6 gap-y-2 rounded-2xl border border-dashed border-slate-200 px-4 py-3 sm:grid-cols-2">
-          {showTips && <Meta label="Tips (recorded separately, not in totals)"><span className="tabular-nums">{num(record.tips)}</span></Meta>}
-          {showDiscounts && <Meta label="Discounts / complimentary (not posted)"><span className="tabular-nums">{num(record.discountsComplimentary)}</span></Meta>}
-        </dl>
-      )}
-
-      {adjustments.length > 0 && (
-        <dl className="grid gap-x-6 gap-y-2 rounded-2xl border border-dashed border-slate-200 px-4 py-3 sm:grid-cols-2" aria-label="Manual adjustments">
-          {adjustments.map((a) => (
-            <Meta key={a.key} label={`${a.label} (manual, not in totals)`}><span className="tabular-nums">{num(a.value)}</span></Meta>
-          ))}
-        </dl>
-      )}
+      {/* Manual Excess / Short, Rounding Off, Tips, Discounts / Complimentary, Advance, Advance Adjust, Credit Sale: one box, in that order */}
+      <AdjustmentBoxView fields={box} />
 
       <section>
         <SectionTitle>Remarks</SectionTitle>
@@ -227,11 +224,10 @@ const DsrView = ({ data, onDownload, renderAttachmentActions, correctionHint }) 
                         <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
                         <span className="min-w-0">
                           <span className="block truncate font-medium text-slate-800" title={a.originalName}>{a.originalName}</span>
-                          <span className="block text-caption text-slate-500">{fileTypeLabel(a.originalName)}</span>
+                          <DocumentMeta document={a} />
                         </span>
                       </span>
                       <span className="flex shrink-0 items-center gap-2">
-                        {renderAttachmentActions && renderAttachmentActions(a)}
                         <DownloadButton name={a.originalName} onDownload={() => onDownload(a)} />
                       </span>
                     </li>
@@ -241,6 +237,7 @@ const DsrView = ({ data, onDownload, renderAttachmentActions, correctionHint }) 
             ))}
           </div>
         )}
+        {onDocumentAdded && <AddDocument key={record._id} record={record} onAdded={onDocumentAdded} />}
       </section>
 
       {timeline.length > 0 && (

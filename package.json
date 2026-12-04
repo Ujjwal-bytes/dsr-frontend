@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "vite --port 3000 --host",
     "build": "vite build",
+    "brand:icons": "node scripts/brand-icons.js",
     "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview --port 3000",
-    "test": "node --test src/lib/presentation.test.js src/lib/tax.test.js src/components/provisionalBadge.test.js src/lib/rolePermissions.test.js src/lib/dsrFilters.test.js src/lib/access.test.js src/lib/adminDashboard.test.js src/lib/reportsView.test.js src/lib/dsrListView.test.js src/lib/verificationQueueView.test.js src/lib/masterView.test.js src/lib/roleMatrix.test.js src/lib/roleDashboard.test.js src/lib/dsrDetail.test.js src/lib/dsrEntry.test.js src/lib/dsrReferences.test.js src/lib/apiBaseUrl.test.js src/lib/weeklyOffRemoved.test.js src/lib/hiddenModules.test.js src/lib/search.test.js src/lib/multiSelect.test.js src/lib/dateGate.test.js src/lib/roleMasterAccess.test.js src/lib/permissionUi.test.js src/lib/itemPicker.test.js src/lib/attachments.test.js src/lib/collectionGl.test.js src/lib/customerMaster.test.js src/lib/download.test.js"
+    "test": "node --test src/lib/presentation.test.js src/lib/tax.test.js src/components/provisionalBadge.test.js src/lib/rolePermissions.test.js src/lib/dsrFilters.test.js src/lib/access.test.js src/lib/adminDashboard.test.js src/lib/reportsView.test.js src/lib/dsrListView.test.js src/lib/verificationQueueView.test.js src/lib/masterView.test.js src/lib/roleMatrix.test.js src/lib/roleDashboard.test.js src/lib/dsrDetail.test.js src/lib/dsrEntry.test.js src/lib/dsrReferences.test.js src/lib/apiBaseUrl.test.js src/lib/weeklyOffRemoved.test.js src/lib/hiddenModules.test.js src/lib/search.test.js src/lib/multiSelect.test.js src/lib/dateGate.test.js src/lib/roleMasterAccess.test.js src/lib/permissionUi.test.js src/lib/itemPicker.test.js src/lib/attachments.test.js src/lib/collectionGl.test.js src/lib/customerMaster.test.js src/lib/download.test.js src/lib/adjustmentBox.test.js src/lib/addDocument.test.js src/lib/brand.test.js src/lib/headerNav.test.js"
   },
   "dependencies": {
     "axios": "^1.6.8",
@@ -21,6 +22,7 @@
     "tailwind-merge": "^2.2.2"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@types/react": "^18.2.66",
     "@types/react-dom": "^18.2.22",
     "@vitejs/plugin-react": "^4.2.1",

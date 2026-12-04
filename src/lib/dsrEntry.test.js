@@ -150,9 +150,9 @@ test('DSR entry page: submit stays on the page in display mode; existing DSRs op
   assert.doesNotMatch(src, /can no longer be edited\.`\)/, 'a SUBMITTED / POSTED DSR loads (display mode) instead of an error');
   // display mode: every section locked, documents without add / replace / delete, no Save / Submit anywhere
   assert.match(src, /<fieldset disabled=\{locked\}/);
-  for (const id of ['sec-ident', 'sec-revenue', 'sec-collection', 'sec-recon', 'sec-remarks']) assert.match(src, new RegExp(`id="${id}" locked=\\{readOnly\\}`), id);
+  for (const id of ['sec-ident', 'sec-revenue', 'sec-collection', 'sec-adjustments', 'sec-remarks']) assert.match(src, new RegExp(`id="${id}"\\s+locked=\\{readOnly\\}`), id);
   assert.match(src, /const canAdd = !readOnly && /);
-  assert.match(src, /\{!readOnly && <>\s*<label/, 'Replace / Delete hidden');
+  assert.match(src, /const fixed = readOnly \|\| Boolean\(document\.addedAfterSubmit\);[\s\S]*\{!fixed && <>\s*<label/, 'Replace / Delete hidden in display mode (and on documents added after submit)');
   assert.match(src, /\{!readOnly && \(\s*<div className="card p-5">/, 'checklist and Save / Submit hidden (side panel)');
   assert.match(src, /\{!readOnly && \(\s*<div className="sticky bottom-0/, 'Save / Submit hidden (bottom bar)');
   assert.match(src, /const figures = readOnly \?/, 'display mode shows the saved figures, not a fresh preview');

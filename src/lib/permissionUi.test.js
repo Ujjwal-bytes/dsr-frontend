@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { roleHasPermission, canUseVerificationQueue, canEditPostedSlips } from './access.js';
+import { roleHasPermission, canUseVerificationQueue } from './access.js';
 import { appRenderer, DENIED } from './appRender.testutil.js';
 
 const require = createRequire(import.meta.url);
@@ -164,24 +164,4 @@ test('DSR Entry: a role without DSR_READ returns to the dashboard; Submit is off
   assert.match(src, /const canList = hasPermission\('DSR_READ'\)/);
   assert.match(src, /const canSubmit = hasPermission\('DSR_UPDATE'\)/);
   assert.match(src, /\{canSubmit && \(\s*<button[^>]*onClick=\{\(\) => handleSave\(true\)\}/);
-});
-
-test('posted-slip actions follow the server rule (DSR_READ + DSR_CREATE / DSR_UPDATE / DSR_VERIFY) in the queue and the DSR List', async () => {
-  const fs = await import('node:fs');
-  const rule = (u) => canEditPostedSlips((p) => roleHasPermission(u, p));
-  // the server rule, per user (routes/attachmentRoutes.js + attachmentController)
-  const server = (u) => u.roleCode === 'ADMIN' || (u.permissions.includes('DSR_READ') && ['DSR_CREATE', 'DSR_UPDATE', 'DSR_VERIFY'].some((p) => u.permissions.includes(p)));
-  for (const u of USERS) assert.equal(rule(u), server(u), u.name);
-  const by = (name) => USERS.find((u) => u.name === name);
-  assert.deepEqual(['ADMIN', 'OUTLET_MAKER', 'CORPORATE_CHECKER', 'READ_VERIFY'].map((n) => rule(by(n))), [true, true, true, true]);
-  assert.deepEqual(['VIEWER', 'READ_POST', 'P_DSR_VERIFY', 'P_DSR_UPDATE', 'P_DSR_READ'].map((n) => rule(by(n))), [false, false, false, false, false]);
-  // Verification Queue: its slip controls are gated on the rule (a DSR_READ + DSR_POST reviewer opens the queue but cannot change slips)
-  const queue = fs.readFileSync(new URL('../pages/checker/VerificationQueue.jsx', import.meta.url), 'utf8');
-  assert.match(queue, /renderAttachmentActions=\{rec\.status === 'POSTED' && canEditPostedSlips\(hasPermission\) \? slips\.renderActions/);
-  assert.match(queue, /\{rec\.status === 'POSTED' && canEditPostedSlips\(hasPermission\) && slips\.addControl\}/);
-  assert.equal(canUseVerificationQueue((p) => roleHasPermission(by('READ_POST'), p)) && !rule(by('READ_POST')), true);
-  // DSR List: slip controls need DSR_UPDATE on a page that needs DSR_READ, a subset of the server rule (never a control the server refuses)
-  const list = fs.readFileSync(new URL('../pages/outlet/DSRList.jsx', import.meta.url), 'utf8');
-  assert.equal((list.match(/detail\.record\.status === 'POSTED' && hasPermission\('DSR_UPDATE'\)/g) || []).length, 2);
-  for (const u of USERS) if (roleHasPermission(u, 'DSR_READ') && roleHasPermission(u, 'DSR_UPDATE')) assert.equal(rule(u), true, u.name);
 });

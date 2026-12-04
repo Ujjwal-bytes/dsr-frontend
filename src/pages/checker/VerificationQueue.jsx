@@ -11,7 +11,6 @@ import { PageHeader, EmptyState } from '../../components/ui';
 import MultiSelect from '../../components/MultiSelect';
 import Modal from '../../components/Modal';
 import DsrView from '../../components/DsrView';
-import { usePostedSlips } from '../../components/PostedSlips';
 import { usePagedList } from '../../lib/usePagedList';
 import { downloadAttachment } from '../../lib/download';
 import { num, fmtDate, fmtDateTime, errMsg } from '../../lib/format';
@@ -19,7 +18,7 @@ import { dsrOutlet } from '../../lib/labels';
 import { dateRangeError } from '../../lib/dsrFilters';
 import { hasDateSelection, DATE_REQUIRED_MESSAGE, NO_RECORDS_FOR_DATE, guideParams, isPendingStatus, outsideRange } from '../../lib/dateGate';
 import DatePrompt, { useDateGuide, OutsideRangeNotice } from '../../components/DatePrompt';
-import { outletsInScope, canEditPostedSlips } from '../../lib/access';
+import { outletsInScope } from '../../lib/access';
 import { duplicateNames, outletDisplay } from '../../lib/reportsView';
 import { optionLabel } from '../../lib/dsrListView';
 import {
@@ -152,7 +151,7 @@ const VerificationQueue = () => {
       setOpeningId('');
     }
   };
-  const slips = usePostedSlips(detail?.record?._id, () => open(detail.record._id));
+  const documentAdded = (document) => setDetail((d) => (d && d.record._id === document.dsrRecordId ? { ...d, attachments: [...d.attachments, document] } : d));
   const closeDetail = () => { if (!busy) setDetail(null); };
 
   const act = async (action, okMessage) => {
@@ -176,7 +175,7 @@ const VerificationQueue = () => {
     const r = detail.record;
     const ok = await notify.confirm({
       title: 'Verify and post this DSR?',
-      message: `The DSR of ${outletOf(r).name} for ${fmtDate(r.businessDate)} (gross revenue ${num(r.grossRevenue)}) will be posted and locked. Only the Credit Card Slip and Collection Slip can be changed afterwards.`,
+      message: `The DSR of ${outletOf(r).name} for ${fmtDate(r.businessDate)} (gross revenue ${num(r.grossRevenue)}) will be posted and locked. Supporting documents can still be added afterwards.`,
       confirmLabel: 'Verify & Post',
     });
     if (ok) act('post', 'DSR verified and posted.');
@@ -513,9 +512,8 @@ const VerificationQueue = () => {
             <DsrView
               data={detail}
               onDownload={(a) => downloadAttachment(a).catch((e) => notify.error(errMsg(e, 'Download failed')))}
-              renderAttachmentActions={rec.status === 'POSTED' && canEditPostedSlips(hasPermission) ? slips.renderActions : undefined}
+              onDocumentAdded={documentAdded}
             />
-            {rec.status === 'POSTED' && canEditPostedSlips(hasPermission) && slips.addControl}
           </>
         )}
       </Modal>

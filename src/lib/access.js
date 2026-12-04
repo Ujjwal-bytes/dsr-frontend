@@ -15,10 +15,6 @@ export const isOutletScopedRole = (role) => Boolean(role) && (role.roleCode === 
 // Verify & Post (DSR_POST), each on its own permission (the server checks the same ones). `can` is AuthContext.hasPermission.
 export const canUseVerificationQueue = (can) => can('DSR_READ') && (can('DSR_VERIFY') || can('DSR_POST'));
 
-// Who can add or replace the Credit Card / Collection slips of a POSTED DSR: DSR_CREATE, DSR_UPDATE or DSR_VERIFY (P17), plus DSR_READ
-// (the server checks the same: routes/attachmentRoutes.js, attachmentController). Admin passes through DSR_VERIFY.
-export const canEditPostedSlips = (can) => can('DSR_READ') && (can('DSR_CREATE') || can('DSR_UPDATE') || can('DSR_VERIFY'));
-
 export const roleHasPermission = (user, permissionCode) => {
   if (!user) return false;
   if (user.roleCode === 'ADMIN') return !MAKER_ONLY_PERMISSIONS.includes(permissionCode);
@@ -33,6 +29,17 @@ export const accessibleOutletIds = (user) => {
   const assigned = (user.outletAccess || []).map((o) => String(o._id || o));
   if (isOutletScopedRole(user)) return assigned;
   return assigned.length ? assigned : null;
+};
+
+// Who can add a supporting document to a DSR after it was submitted (SUBMITTED or POSTED, any time): with DSR_READ, a checker (DSR_VERIFY, which
+// Admin passes) who can see the outlet, or a maker whose outlets include it. The server checks the same (attachmentController addDocumentAfterSubmit).
+export const canAddDocuments = (user, record) => {
+  if (!['SUBMITTED', 'POSTED'].includes(record?.status) || !roleHasPermission(user, 'DSR_READ')) return false;
+  const outletId = String(record.outletId?._id || record.outletId);
+  const visible = accessibleOutletIds(user);
+  const asChecker = roleHasPermission(user, 'DSR_VERIFY') && (visible === null || visible.includes(outletId));
+  const asMaker = MAKER_ONLY_PERMISSIONS.some((p) => roleHasPermission(user, p)) && (user.outletAccess || []).some((o) => String(o._id || o) === outletId);
+  return asChecker || asMaker;
 };
 
 // The outlets of a lookup list the user may actually query (a report for any other outlet is refused with 403).

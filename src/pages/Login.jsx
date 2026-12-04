@@ -4,6 +4,7 @@ import { LogIn, AlertCircle, FileCheck2, Send, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Logo } from '../components/Sidebar';
 import { errMsg } from '../lib/format';
+import { APP_NAME } from '../config/brand';
 
 // Demo accounts are offered only in development builds; they are never bundled into production.
 const DEMO_ACCOUNTS = import.meta.env.DEV
@@ -52,12 +53,7 @@ const Login = () => {
           className="relative hidden flex-col justify-between p-10 text-white lg:flex"
           style={{ backgroundColor: '#0d3b27', backgroundImage: 'radial-gradient(circle at 90% 5%, rgba(77,174,123,0.45) 0, transparent 50%), radial-gradient(circle at 5% 100%, rgba(42,148,96,0.4) 0, transparent 55%)' }}
         >
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-primary-800">
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 4h6a8 8 0 0 1 0 16H5z" /><path d="M9 9h2.5a3 3 0 0 1 0 6H9" /></svg>
-            </span>
-            <span className="text-card font-bold">DSR Portal</span>
-          </div>
+          <Logo onDark />
           <div>
             <h2 className="text-[2rem] font-semibold leading-tight tracking-tight">Daily sales reports,<br />controlled end to end.</h2>
             <ul className="mt-8 space-y-5">
@@ -72,14 +68,14 @@ const Login = () => {
               ))}
             </ul>
           </div>
-          <p className="text-caption text-primary-200">Local MongoDB · access is limited to your assigned outlets and role.</p>
+          <p className="text-caption text-primary-200">Access is limited to your assigned outlets and role.</p>
         </div>
 
         {/* Form */}
         <div className="flex flex-col justify-center p-7 sm:p-12">
           <Logo className="lg:hidden" />
           <h1 className="mt-6 text-page text-slate-900 lg:mt-0">Welcome back</h1>
-          <p className="mt-1 text-body text-slate-500">Sign in to continue to your workspace.</p>
+          <p className="mt-1 text-body text-slate-500">Sign in to continue to {APP_NAME}.</p>
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-5">
             {error && (

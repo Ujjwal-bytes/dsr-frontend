@@ -26,6 +26,15 @@ export const DOCUMENT_CATEGORIES = [
   { type: 'OTHER', label: 'Supporting Documents', item: 'Supporting Document' },
 ];
 
+export const documentTypeLabel = (type) => DOCUMENT_CATEGORIES.find((c) => c.type === type)?.item || 'Document';
+
+// What can be added after a DSR is submitted: every type except the Revenue Document, which is locked.
+export const SUPPORTING_DOCUMENT_TYPES = [
+  { type: 'COLLECTION_SLIP', label: 'Collection Slip (cash deposit slip)' },
+  { type: 'CREDIT_CARD_SLIP', label: 'Credit Card Slip (card settlement)' },
+  { type: 'OTHER', label: 'Supporting Document (UPI, other)' },
+];
+
 // Documents by category for display: only the categories that hold something, in order, each document once.
 export const groupDocuments = (documents = []) => DOCUMENT_CATEGORIES
   .map((c) => ({ ...c, documents: documents.filter((d) => d.documentType === c.type) }))
