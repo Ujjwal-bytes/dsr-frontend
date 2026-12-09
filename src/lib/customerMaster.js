@@ -111,8 +111,9 @@ export const glRowErrors = (errors = []) => (Array.isArray(errors) ? errors : []
 // only the chosen one is sent.
 export const LINK_TYPES = [{ value: 'GL', label: 'GL account' }, { value: 'CUSTOMER', label: 'Customer' }];
 
+// A GL-only adjustment (Tips: mapping.glOnly) is always linked to a GL account: no link type to choose.
 export const adjustmentDraftOf = (mapping = {}) => ({
-  linkType: mapping.linkType || (mapping.glCode ? 'GL' : mapping.customerCode ? 'CUSTOMER' : ''),
+  linkType: mapping.glOnly ? 'GL' : mapping.linkType || (mapping.glCode ? 'GL' : mapping.customerCode ? 'CUSTOMER' : ''),
   glCode: mapping.glCode || '',
   customerCode: mapping.customerCode || '',
 });

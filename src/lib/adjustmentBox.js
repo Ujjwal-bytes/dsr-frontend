@@ -44,6 +44,28 @@ export const boxHint = (fields = []) => {
   ].filter(Boolean).join(' ');
 };
 
+// The account of Tips / Rounding Off (2026-12-08). A saved DSR holds its own copy, taken when it was saved (backend services/adjustmentAccounts.js): a later change
+// of the mapping never changes it. Rounding Off may be linked to a customer instead of a GL (the existing "GL or customer" rule); Tips to a GL only.
+export const ACCOUNT_FIELDS = { tips: { gl: 'tipsGlCode' }, roundingOff: { gl: 'roundingOffGlCode', customer: 'roundingOffCustomerCode' } };
+export const GL_NOT_SET = 'GL not set';
+// { glCode, customerCode } -> { text, missing }.
+export const accountLabel = ({ glCode, customerCode } = {}) => {
+  if (glCode) return { text: glCode, missing: false };
+  if (customerCode) return { text: `Customer ${customerCode}`, missing: false };
+  return { text: GL_NOT_SET, missing: true };
+};
+// The account a saved DSR holds for a box field, or undefined for a field without one.
+export const recordAccount = (record, f) => {
+  const keys = f && f.account && ACCOUNT_FIELDS[f.account];
+  if (!keys) return undefined;
+  return accountLabel({ glCode: record?.[keys.gl], customerCode: keys.customer ? record?.[keys.customer] : '' });
+};
+// On the entry form: the account the next save will copy, from the current mapping (`accounts` = the API's adjustmentAccounts: { tips: { glCode }, roundingOff:
+// { glCode, customerCode } }). undefined for a field without one, or while the mapping is not known (a read-only DSR shows its own copy instead).
+export const mappingAccount = (accounts, f) => (f && f.account && accounts ? accountLabel(accounts[f.account] || {}) : undefined);
+// Submit warning (never a block): the visible box fields whose account is not set. [label, ...]
+export const missingAccounts = (fields = [], accounts) => fields.filter((f) => mappingAccount(accounts, f)?.missing).map((f) => f.label);
+
 // A saved DSR (DSR List "View", checker review): the visible fields with their saved values (0 when empty).
 export const boxOfRecord = (record, config = ADJUSTMENT_BOX) => {
   const layout = record?.templateSnapshot?.layout || {};
@@ -52,7 +74,7 @@ export const boxOfRecord = (record, config = ADJUSTMENT_BOX) => {
   for (const f of config.fields) if (f.kind !== 'collection') saved[f.id] = record?.[f.id];
   const collectionCodes = [...(layout.collectionModes || []).map((m) => m.key), ...Object.keys(collectionAmounts)];
   return visibleBoxFields({ layout, collectionCodes, saved, keepSavedReference: true }, config)
-    .map((f) => ({ ...f, value: amount(f.kind === 'collection' ? saved[f.code] : saved[f.id]) }));
+    .map((f) => ({ ...f, value: amount(f.kind === 'collection' ? saved[f.code] : saved[f.id]), ...(f.account ? { accountInfo: recordAccount(record, f) } : {}) }));
 };
 
 // The one "Total" row at the bottom of the box (display only: no total, stored value, report or export uses it; not added to Total Collection).

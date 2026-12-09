@@ -17,7 +17,7 @@ import AmountInput from '../../components/AmountInput';
 import CollectionEntry from '../../components/CollectionEntry';
 import { AdjustmentBoxFields } from '../../components/AdjustmentBox';
 import { ADJUSTMENT_BOX } from '../../config/adjustmentBox';
-import { visibleBoxFields, gridCollectionRows, boxHint } from '../../lib/adjustmentBox';
+import { visibleBoxFields, gridCollectionRows, boxHint, recordAccount, mappingAccount, missingAccounts } from '../../lib/adjustmentBox';
 import { num, errMsg, isoDay, fmtDate, fmtDateTime } from '../../lib/format';
 import { outletLabel as formatOutlet } from '../../lib/labels';
 import ProvisionalBadge from '../../components/ProvisionalBadge';
@@ -129,6 +129,7 @@ const DSREntry = () => {
   const [revenue, setRevenue] = useState({});
   const [collections, setCollections] = useState({}); // { modeKey: amount text }: a blank or missing amount is not sent
   const [collectionView, setCollectionView] = useState(null); // null = every mode; otherwise the fixed list of modes shown
+  const [adjustmentAccounts, setAdjustmentAccounts] = useState(null); // current Tips / Rounding Off accounts, which the next save copies into the DSR
   const [collectionOptions, setCollectionOptions] = useState([]); // what the server says can be newly selected: active Collection Master modes of this DSR's template
   const [tips, setTips] = useState('');
   const [discounts, setDiscounts] = useState('');
@@ -173,6 +174,7 @@ const DSREntry = () => {
           setWbs(record.outletWbs || '');
           setDocuments(attachments);
           setCollectionOptions(options || []);
+          setAdjustmentAccounts(res.data.data.adjustmentAccounts || null);
         } else {
           if (!selectedOutlet) {
             setLoading(false);
@@ -181,6 +183,7 @@ const DSREntry = () => {
           setWbs(selectedOutlet.wbs || '');
           layoutData = (await API.get(`/dsr/layout/${selectedOutlet._id}`)).data.data;
           setCollectionOptions(layoutData.collectionOptions || []);
+          setAdjustmentAccounts(layoutData.adjustmentAccounts || null);
         }
         setLayout(layoutData);
 
@@ -491,9 +494,13 @@ const DSREntry = () => {
       return;
     }
     if (andSubmit) {
+      // A Tips / Rounding Off GL that is not set is a warning, never a block: the DSR is submitted without it.
+      const noAccount = missingAccounts(boxFields, adjustmentAccounts);
       const ok = await notify.confirm({
         title: existing?.record?.status === 'SENT_BACK' ? 'Resubmit DSR?' : 'Submit DSR for verification?',
-        message: 'After submission the DSR goes to the Corporate Checker and you cannot edit it unless it is sent back.',
+        message: 'After submission the DSR goes to the Corporate Checker and you cannot edit it unless it is sent back.'
+          + (noAccount.length ? ` Warning: the GL of ${noAccount.join(' and ')} is not set in the Collection Master. You can still submit; the DSR will show "GL not set".` : ''),
+        ...(noAccount.length ? { details: noAccount.map((l) => `${l}: GL not set`) } : {}),
         confirmLabel: 'Submit',
       });
       if (!ok) return;
@@ -878,6 +885,8 @@ const DSREntry = () => {
                   return issueOf(f.id) || (live ? `${live}.` : undefined);
                 }}
                 notOffered={(f) => f.kind === 'collection' && collectionLines.some((m) => m.key === f.code && !m.selectable)}
+                // Tips / Rounding Off: a saved read-only DSR shows its own copy; an editable one shows what the next save will copy.
+                accountOf={(f) => (readOnly ? recordAccount(existing?.record, f) : mappingAccount(adjustmentAccounts, f))}
               />
             </Section>
           )}

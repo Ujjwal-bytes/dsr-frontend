@@ -230,8 +230,8 @@ const UserMaster = () => {
             <Field id="u-name" label="Full name" required>
               {(props) => <input {...props} className="input" required maxLength={50} autoComplete="off" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} />}
             </Field>
-            <Field id="u-id" label="User ID" required hint={editingUser ? 'The User ID cannot be changed.' : 'Up to 10 characters.'}>
-              {(props) => <input {...props} className="input font-mono" required maxLength={10} autoComplete="off" disabled={Boolean(editingUser)} value={formData.userId} onChange={(e) => setFormData({ ...formData, userId: e.target.value })} />}
+            <Field id="u-id" label="User ID" required hint={editingUser ? 'The User ID cannot be changed.' : 'Up to 30 characters.'}>
+              {(props) => <input {...props} className="input font-mono" required maxLength={30} autoComplete="off" disabled={Boolean(editingUser)} value={formData.userId} onChange={(e) => setFormData({ ...formData, userId: e.target.value })} />}
             </Field>
             <Field id="u-email" label="E-mail" required>
               {(props) => <input {...props} type="email" className="input" required autoComplete="off" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />}

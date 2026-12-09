@@ -22,13 +22,21 @@ export const AdjustmentBoxTotal = ({ total, className = '' }) => (total === unde
   </dl>
 ));
 
+// The account (GL) of Tips / Rounding Off next to the amount: "GL 40010", "Customer C001", or an amber "GL not set". `info` is lib/adjustmentBox accountLabel().
+export const AccountTag = ({ info, prefix = '' }) => (info ? (
+  <span data-testid="adjustment-account" className={`block text-caption ${info.missing ? 'font-medium text-amber-700' : 'text-slate-600'}`}>
+    {prefix}{info.text}
+  </span>
+) : null);
+
 const NO_SPINNER = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
 // The box's fields on the DSR entry form, in the config's order. `fields` is lib/adjustmentBox visibleBoxFields(). `valueOf(f)` gives the typed text,
 // `onChange(f, text)` stores it (a collection code into `collections`, so Total Collection and the saved collections[] are as before). `errorOf(f)` is the
-// field's validation message; `notOffered(f)` is true for a saved collection mode that the template no longer offers.
+// field's validation message; `notOffered(f)` is true for a saved collection mode that the template no longer offers. `accountOf(f)` is the account the
+// save will copy (Tips, Rounding Off; lib/adjustmentBox mappingAccount), shown under the field.
 // Below the inputs, the Total row follows what is typed, live.
-export const AdjustmentBoxFields = ({ fields, valueOf, onChange, errorOf = () => undefined, notOffered = () => false }) => (
+export const AdjustmentBoxFields = ({ fields, valueOf, onChange, errorOf = () => undefined, notOffered = () => false, accountOf = () => undefined }) => (
   <>
     <ul className="grid gap-x-6 gap-y-4 md:grid-cols-2" data-testid="adjustment-box">
       {fields.map((f) => {
@@ -53,6 +61,7 @@ export const AdjustmentBoxFields = ({ fields, valueOf, onChange, errorOf = () =>
                   {f.hint}{f.kind === 'manual' ? ' Up to 2 decimals; blank means 0.' : ''}
                 </p>}
             {stale && <p className="mt-0.5 text-caption text-amber-700">No longer offered. Clear it to remove it from this DSR.</p>}
+            <AccountTag info={accountOf(f)} prefix="Posts to: " />
           </li>
         );
       })}
@@ -76,6 +85,7 @@ export const AdjustmentBoxView = ({ fields }) => {
               <dt className="min-w-0">
                 <span className="block">{f.label}</span>
                 <span className="block text-caption text-slate-500">{f.hint}</span>
+                <AccountTag info={f.accountInfo} prefix="Posts to: " />
               </dt>
               <dd className="shrink-0 tabular-nums">{num(f.value)}</dd>
             </div>

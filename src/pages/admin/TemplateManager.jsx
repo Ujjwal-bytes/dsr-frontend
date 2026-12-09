@@ -13,6 +13,7 @@ import { outletLabel } from '../../lib/labels';
 import { findTaxColumnOverlaps, overlapMessage } from '../../lib/tax';
 // Revenue Document Reference / Collection Number: never required to submit (the Maker cannot enter them; the server skips them too).
 import { SYSTEM_GENERATED_KEYS } from '../../lib/dsrEntry';
+import { TEMPLATE_ADJUSTMENT_SWITCHES, isAdjustmentMode, switchOn, switchAvailable, switchPatch } from '../../lib/templateAdjustments';
 
 const DEFAULT_FIELDS = [
   { fieldKey: 'businessDate', label: 'Business Date', required: true, visible: true, order: 1 },
@@ -406,13 +407,17 @@ const TemplateManager = () => {
             <div><button type="button" className="btn-secondary btn-touch px-3.5 py-2" onClick={() => setLayout({ taxColumns: [...form.layout.taxColumns, { key: '', label: '', revenueHeads: [] }] })}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add tax column</button></div>
           </FormSection>
 
-          <FormSection title={`Collection modes · ${form.layout.collectionModes.length}`} columns={1}>
-            {form.layout.collectionModes.length === 0 && <p className="text-helper text-slate-500">No collection modes yet. Add each payment mode the outlet settles with, or copy an existing template above.</p>}
+          <FormSection
+            title={`Collection modes · ${modeOptions.length > 0 ? form.layout.collectionModes.filter((m) => !isAdjustmentMode(m.key)).length : form.layout.collectionModes.length}`}
+            description={modeOptions.length > 0 ? 'Advance, Advance Adjust and Credit Sale are switched on or off under Excess / Short & Adjustments below.' : undefined}
+            columns={1}
+          >
+            {(modeOptions.length > 0 ? form.layout.collectionModes.filter((m) => !isAdjustmentMode(m.key)) : form.layout.collectionModes).length === 0 && <p className="text-helper text-slate-500">No collection modes yet. Add each payment mode the outlet settles with, or copy an existing template above.</p>}
             {modeOptions.length > 0 ? (
               <>
-                {form.layout.collectionModes.length > 0 && (
+                {form.layout.collectionModes.some((m) => !isAdjustmentMode(m.key)) && (
                   <ul className="grid gap-2 sm:grid-cols-2">
-                    {form.layout.collectionModes.map((m) => {
+                    {form.layout.collectionModes.filter((m) => !isAdjustmentMode(m.key)).map((m) => {
                       const master = modeOptions.find((o) => o.collectionCode === m.key);
                       return (
                         <li key={m.key} className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 px-3 py-1.5 text-table text-slate-800">
@@ -427,7 +432,7 @@ const TemplateManager = () => {
                   <label className="label" htmlFor="t-add-mode">Add collection mode</label>
                   <select id="t-add-mode" className="select" value="" onChange={(e) => { const o = modeOptions.find((x) => x.collectionCode === e.target.value); if (o) setLayout({ collectionModes: [...form.layout.collectionModes, { key: o.collectionCode, label: o.collectionName }] }); }}>
                     <option value="">Select from the Collection Master</option>
-                    {modeOptions.filter((o) => o.status === 'ACTIVE' && !form.layout.collectionModes.some((m) => m.key === o.collectionCode)).map((o) => <option key={o.collectionCode} value={o.collectionCode}>{o.collectionName}</option>)}
+                    {modeOptions.filter((o) => o.status === 'ACTIVE' && !isAdjustmentMode(o.collectionCode) && !form.layout.collectionModes.some((m) => m.key === o.collectionCode)).map((o) => <option key={o.collectionCode} value={o.collectionCode}>{o.collectionName}</option>)}
                   </select>
                 </div>
               </>
@@ -446,13 +451,34 @@ const TemplateManager = () => {
             </>)}
           </FormSection>
 
-          <FormSection title="Optional sections" columns={1}>
-            <div className="flex flex-wrap gap-x-6 gap-y-2">
-              <label className="flex items-center gap-2 text-body text-slate-700"><input type="checkbox" checked={form.layout.showTips} onChange={(e) => setLayout({ showTips: e.target.checked })} /> Show Tips</label>
-              <label className="flex items-center gap-2 text-body text-slate-700"><input type="checkbox" checked={form.layout.showDiscounts} onChange={(e) => setLayout({ showDiscounts: e.target.checked })} /> Show Discounts / Complimentary</label>
-              <label className="flex items-center gap-2 text-body text-slate-700"><input type="checkbox" checked={form.layout.showExcessShort} onChange={(e) => setLayout({ showExcessShort: e.target.checked })} /> Show Manual Excess / Short</label>
-              <label className="flex items-center gap-2 text-body text-slate-700"><input type="checkbox" checked={form.layout.showRoundingOff} onChange={(e) => setLayout({ showRoundingOff: e.target.checked })} /> Show Rounding Off</label>
-            </div>
+          <FormSection
+            title="Excess / Short & Adjustments"
+            description="Tick the fields the DSR's Excess / Short & Adjustments box shows for outlets on this template. Advance, Advance Adjust and Credit Sale are collection modes: ticking one adds it to this template (it counts in Total Collection); the other fields are outside every total."
+            columns={1}
+          >
+              <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2" aria-label="Fields shown in the Excess / Short & Adjustments box" data-testid="template-adjustment-switches">
+                {TEMPLATE_ADJUSTMENT_SWITCHES.map((sw) => {
+                  const on = switchOn(form.layout, sw);
+                  const { available, reason } = switchAvailable(form.layout, sw, modeOptions);
+                  return (
+                    <li key={sw.id} data-switch={sw.id}>
+                      <label className={`flex items-start gap-2 text-body ${available ? 'text-slate-700' : 'text-slate-400'}`}>
+                        <input
+                          type="checkbox"
+                          className="mt-1"
+                          checked={on}
+                          disabled={!available}
+                          onChange={(e) => setLayout(switchPatch(form.layout, sw, e.target.checked, modeOptions))}
+                        />
+                        <span>
+                          {sw.label}
+                          {sw.code && <span className="block text-caption text-slate-500">{available ? 'Collection mode · counts in Total Collection' : reason}</span>}
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
           </FormSection>
         </form>
       </Modal>

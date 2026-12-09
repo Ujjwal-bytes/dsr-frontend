@@ -11,13 +11,15 @@
 //                    the mode or the DSR saved an amount for it; such a mode is left out of the Collection grid so it appears in exactly one place.
 // total: the one "Total" row at the bottom of the box (display only; nothing is stored, sent, reported or exported): the sum of every visible field,
 //        signed values as they are. Not added to Total Collection.
+// account: the field has an account (GL) mapped company-wide in the Collection Master and copied into the DSR when it is saved (Tips, Rounding Off). Views
+//          show it next to the amount ("GL not set" when there is none). Display only.
 // To change a code, edit `code` below; no UI code needs to change.
 export const ADJUSTMENT_BOX = {
   title: 'Excess / Short & Adjustments',
   fields: [
     { id: 'excessShortAmount', kind: 'manual', flag: 'showExcessShort', label: 'Manual Excess / Short', hint: 'Excess (positive) or short (negative) to record. Separate from the calculated Excess / Short. Not in any total.' },
-    { id: 'roundingOffAmount', kind: 'manual', flag: 'showRoundingOff', label: 'Rounding Off', hint: 'Positive or negative. Recorded for reference; not in any total.' },
-    { id: 'tips', kind: 'reference', flag: 'showTips', label: 'Tips', hint: 'Recorded for reference only; not in any total.' },
+    { id: 'roundingOffAmount', kind: 'manual', flag: 'showRoundingOff', label: 'Rounding Off', account: 'roundingOff', hint: 'Positive or negative. Recorded for reference; not in any total.' },
+    { id: 'tips', kind: 'reference', flag: 'showTips', label: 'Tips', account: 'tips', hint: 'Recorded for reference only; not in any total.' },
     { id: 'discountsComplimentary', kind: 'reference', flag: 'showDiscounts', label: 'Discounts / Complimentary', hint: 'Not posted; not in any total.' },
     { id: 'advance', kind: 'collection', code: 'ADVANCE', label: 'Advance', hint: 'Money received for a future sale. Counted in Total Collection.' },
     { id: 'advanceAdjust', kind: 'collection', code: 'ADVANCE_ADJUST', label: 'Advance Adjust', hint: "Today's sale settled from an earlier advance. Counted in Total Collection." },
