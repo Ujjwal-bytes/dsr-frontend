@@ -5,10 +5,12 @@ import { errMsg, fmtDateTime } from '../lib/format';
 import { useNotify } from './Notifications';
 import { Notice } from './MasterUI';
 import CodePicker from './CodePicker';
-import { customerOptions, glOptions, adjustmentDraftOf, adjustmentPayload, adjustmentChanged, adjustmentProblems, LINK_TYPES } from '../lib/customerMaster';
+import { customerOptions, glOptions, adjustmentDraftOf, adjustmentPayload, adjustmentChanged, adjustmentProblems, linkTypesOf } from '../lib/customerMaster';
+import { POST_TO_OUTLET_HINT } from '../lib/postingTarget';
 
-// Collection Master → "Excess / Short, Rounding Off and Tips": the company-wide mapping of each DSR adjustment, with the same Customer / GL pickers as a collection
-// mode. Company decision: Excess / Short and Rounding Off are each linked to EXACTLY ONE of a GL account or a customer; Tips (mapping.glOnly) to a GL account only.
+// Collection Master → "Excess / Short, Rounding Off and Tips": the company-wide mapping of each DSR adjustment, with the same "Post to outlet customer" checkbox and
+// Customer / GL pickers as a collection mode (2026-12-15): ticked = the outlet's customer; not ticked = a GL account, a customer or Not set, never both. Tips
+// (mapping.glOnly) is never linked to a customer.
 // One card per adjustment, saved separately (each is its own record on the server, with its own stale-save check). The Tips and Rounding Off links are copied into
 // each DSR when it is saved; no DSR total reads them, and they are never collection modes.
 const AdjustmentCard = ({ mapping, options, canUpdate, onSaved }) => {
@@ -19,7 +21,7 @@ const AdjustmentCard = ({ mapping, options, canUpdate, onSaved }) => {
   const [stale, setStale] = useState(false);
   // Reset to the stored mapping only when it really changed (a save, or someone else's save on reload). A reload that returns the same data (React StrictMode
   // loads twice on mount, or a retry) must not wipe a choice already made on this card.
-  useEffect(() => { setDraft(adjustmentDraftOf(mapping)); setError(''); setStale(false); }, [mapping.updatedAt, mapping.glCode, mapping.customerCode]);
+  useEffect(() => { setDraft(adjustmentDraftOf(mapping)); setError(''); setStale(false); }, [mapping.updatedAt, mapping.glCode, mapping.customerCode, mapping.postToOutletCustomer]);
 
   const gls = glOptions(options?.gls);
   const customers = customerOptions(options?.customers);
@@ -27,9 +29,9 @@ const AdjustmentCard = ({ mapping, options, canUpdate, onSaved }) => {
   const problems = adjustmentProblems(draft, mapping, { gls, customers });
   const problemOf = (field) => problems.find((p) => p.field === field)?.message;
   const base = `adj-${mapping.adjustmentType}`;
-  const linkedText = mapping.linkType === 'GL'
+  const linkedText = mapping.postToOutletCustomer ? 'Post to outlet customer' : mapping.linkType === 'GL'
     ? `GL account ${mapping.glCode}${mapping.gl ? ` · ${mapping.gl.glName}` : ''}`
-    : mapping.linkType === 'CUSTOMER' ? `Customer ${mapping.customerCode}${mapping.customer ? ` · ${mapping.customer.customerName}` : ''}` : 'Not mapped yet';
+    : mapping.linkType === 'CUSTOMER' ? `Customer ${mapping.customerCode}${mapping.customer ? ` · ${mapping.customer.customerName}` : ''}` : 'Not set';
 
   const save = async () => {
     if (saving || problems.length || !changed) return;
@@ -47,7 +49,9 @@ const AdjustmentCard = ({ mapping, options, canUpdate, onSaved }) => {
     }
   };
 
-  const picker = draft.linkType === 'GL'
+  const ticked = draft.postToOutletCustomer === true;
+  const types = linkTypesOf(mapping);
+  const picker = ticked ? null : draft.linkType === 'GL'
     ? { field: 'glCode', options: gls, noun: 'GL account', help: 'From the GL Master.' }
     : draft.linkType === 'CUSTOMER' ? { field: 'customerCode', options: customers, noun: 'customer', help: 'From the Customer Master.' } : null;
 
@@ -68,12 +72,21 @@ const AdjustmentCard = ({ mapping, options, canUpdate, onSaved }) => {
       {!canUpdate ? (
         <p className="mt-2 text-table text-slate-800">{linkedText}</p>
       ) : (
-        <div className={`mt-3 grid gap-4 md:items-start ${mapping.glOnly ? '' : 'md:grid-cols-[auto_minmax(0,1fr)]'}`}>
-          {!mapping.glOnly && (
+        <div className="mt-3 space-y-3">
+          <label className="flex items-start gap-2 text-table text-slate-800" htmlFor={`${base}-outlet`}>
+            <input id={`${base}-outlet`} type="checkbox" className="mt-0.5 h-4 w-4" checked={ticked} aria-describedby={`${base}-outlet-help`}
+              onChange={(e) => setDraft((d) => ({ ...d, postToOutletCustomer: e.target.checked }))} />
+            <span>
+              <span className="font-semibold">Post to outlet customer</span>
+              <span id={`${base}-outlet-help`} className="block text-caption text-slate-500">{POST_TO_OUTLET_HINT}</span>
+            </span>
+          </label>
+        {!ticked && (
+        <div className="grid gap-4 md:grid-cols-[auto_minmax(0,1fr)] md:items-start">
           <fieldset>
             <legend className="label">Linked to <span className="text-rose-600" aria-hidden="true">*</span></legend>
             <div className="inline-flex rounded-full border border-slate-200 bg-slate-50 p-1" role="radiogroup" aria-describedby={problemOf('linkType') ? `${base}-type-err` : undefined}>
-              {LINK_TYPES.map((t) => (
+              {types.map((t) => (
                 <label key={t.value} className={`cursor-pointer rounded-full px-4 py-1.5 text-helper font-semibold transition-colors focus-within:ring-2 focus-within:ring-primary-500 ${draft.linkType === t.value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
                   <input type="radio" name={`${base}-type`} value={t.value} className="sr-only" checked={draft.linkType === t.value} onChange={() => setDraft((d) => ({ ...d, linkType: t.value }))} />
                   {t.label}
@@ -81,8 +94,8 @@ const AdjustmentCard = ({ mapping, options, canUpdate, onSaved }) => {
               ))}
             </div>
             {problemOf('linkType') && <p id={`${base}-type-err`} className="mt-1 text-caption text-slate-600">{problemOf('linkType')}.</p>}
+            {draft.linkType === 'NONE' && <p className="mt-1 text-caption text-amber-700">Saved without a GL or customer: a DSR that has {mapping.label} cannot be posted to SAP until one is set.</p>}
           </fieldset>
-          )}
           {picker && (
             <div className="min-w-0">
               <label className="label" htmlFor={`${base}-${picker.field}`}>{picker.noun === 'customer' ? 'Customer' : 'GL account'} <span className="text-rose-600" aria-hidden="true">*</span></label>
@@ -98,10 +111,12 @@ const AdjustmentCard = ({ mapping, options, canUpdate, onSaved }) => {
               />
               <p id={`${base}-${picker.field}-help`} className={`mt-1 text-caption ${problemOf(picker.field) && draft[picker.field] ? 'font-medium text-rose-700' : 'text-slate-500'}`}>
                 {problemOf(picker.field) && draft[picker.field] ? problemOf(picker.field)
-                  : mapping.glOnly ? `${picker.help} ${mapping.label} is linked to a GL account only.` : `${picker.help} Saving replaces any ${picker.field === 'glCode' ? 'customer' : 'GL account'} link.`}
+                  : mapping.glOnly ? `${picker.help} ${mapping.label} is never linked to a customer.` : `${picker.help} Saving replaces any ${picker.field === 'glCode' ? 'customer' : 'GL account'} link.`}
               </p>
             </div>
           )}
+        </div>
+        )}
         </div>
       )}
       {canUpdate && (
@@ -133,7 +148,8 @@ const AdjustmentMappings = () => {
     <section className="card p-4 sm:p-5" aria-labelledby="adj-heading">
       <h2 id="adj-heading" className="text-section font-semibold text-slate-900">Excess / Short, Rounding Off and Tips</h2>
       <p className="mt-1 text-helper text-slate-500">
-        The same for the whole company. Excess / Short and Rounding Off are each linked to exactly one GL account or one customer; Tips to a GL account only.
+        The same for the whole company. Each one either posts to the outlet&apos;s own customer (Post to outlet customer), or is linked to one GL account or one
+        customer, never both; Tips is never linked to a customer.
         These are not collection modes: they are never offered in a template or added to a DSR&apos;s collection, and they never change a DSR total.
         When a DSR is saved it keeps a copy of the Tips and Rounding Off GL, so a change here applies to DSRs saved from now on; submitted and posted DSRs keep theirs.
       </p>

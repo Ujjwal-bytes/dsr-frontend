@@ -50,19 +50,22 @@ export const boxHint = (fields = []) => {
 
 // The account of Tips / Rounding Off (2026-12-08). A saved DSR holds its own copy, taken when it was saved (backend services/adjustmentAccounts.js): a later change
 // of the mapping never changes it. Rounding Off may be linked to a customer instead of a GL (the existing "GL or customer" rule); Tips to a GL only.
-export const ACCOUNT_FIELDS = { tips: { gl: 'tipsGlCode' }, roundingOff: { gl: 'roundingOffGlCode', customer: 'roundingOffCustomerCode' } };
+// "Post to outlet customer" (2026-12-15): the mapping sends it to the outlet's own customer instead (`outlet` field on a saved DSR).
+export const ACCOUNT_FIELDS = { tips: { gl: 'tipsGlCode', outlet: 'tipsToOutletCustomer' }, roundingOff: { gl: 'roundingOffGlCode', customer: 'roundingOffCustomerCode', outlet: 'roundingOffToOutletCustomer' } };
 export const GL_NOT_SET = 'GL not set';
-// { glCode, customerCode } -> { text, missing }.
-export const accountLabel = ({ glCode, customerCode } = {}) => {
+export const OUTLET_CUSTOMER = 'Outlet customer';
+// { glCode, customerCode, postToOutletCustomer } -> { text, missing }.
+export const accountLabel = ({ glCode, customerCode, postToOutletCustomer } = {}) => {
   if (glCode) return { text: glCode, missing: false };
   if (customerCode) return { text: `Customer ${customerCode}`, missing: false };
+  if (postToOutletCustomer === true) return { text: OUTLET_CUSTOMER, missing: false };
   return { text: GL_NOT_SET, missing: true };
 };
 // The account a saved DSR holds for a box field, or undefined for a field without one.
 export const recordAccount = (record, f) => {
   const keys = f && f.account && ACCOUNT_FIELDS[f.account];
   if (!keys) return undefined;
-  return accountLabel({ glCode: record?.[keys.gl], customerCode: keys.customer ? record?.[keys.customer] : '' });
+  return accountLabel({ glCode: record?.[keys.gl], customerCode: keys.customer ? record?.[keys.customer] : '', postToOutletCustomer: record?.[keys.outlet] === true });
 };
 // On the entry form: the account the next save will copy, from the current mapping (`accounts` = the API's adjustmentAccounts: { tips: { glCode }, roundingOff:
 // { glCode, customerCode } }). undefined for a field without one, or while the mapping is not known (a read-only DSR shows its own copy instead).

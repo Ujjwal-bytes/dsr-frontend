@@ -15,17 +15,17 @@ const field = (id) => ADJUSTMENT_BOX.fields.find((f) => f.id === id);
 
 // ---- mapping screen -----------------------------------------------------------------------------------------------------------------------------------------
 test('mapping screen: Tips is GL only (no link type to choose), only ACTIVE GLs can be newly chosen; the other two keep GL or customer', () => {
-  assert.deepEqual(adjustmentDraftOf({ adjustmentType: 'TIPS', glOnly: true }), { linkType: 'GL', glCode: '', customerCode: '' }, 'not mapped yet: still a GL');
+  assert.deepEqual(adjustmentDraftOf({ adjustmentType: 'TIPS', glOnly: true }), { postToOutletCustomer: false, linkType: 'GL', glCode: '', customerCode: '' }, 'not mapped yet: still a GL');
   assert.equal(adjustmentDraftOf({ glOnly: true, linkType: 'GL', glCode: 'G1' }).glCode, 'G1');
   assert.equal(adjustmentDraftOf({ glOnly: false }).linkType, '', 'Excess / Short / Rounding Off: the user chooses GL or customer');
-  assert.deepEqual(adjustmentPayload(adjustmentDraftOf({ glOnly: true, glCode: 'G1' })), { glCode: 'G1', customerCode: '' }, 'a Tips save never sends a customer');
+  assert.deepEqual(adjustmentPayload(adjustmentDraftOf({ glOnly: true, glCode: 'G1' })), { postToOutletCustomer: false, glCode: 'G1', customerCode: '' }, 'a Tips save never sends a customer');
   const gls = glOptions([{ glCode: 'G1', glName: 'Tips', status: 'ACTIVE' }, { glCode: 'G9', glName: 'Old', status: 'INACTIVE' }]);
   assert.deepEqual(adjustmentProblems({ linkType: 'GL', glCode: '' }, { glOnly: true }, { gls }).map((p) => p.field), ['glCode']);
   assert.match(adjustmentProblems({ linkType: 'GL', glCode: 'G9' }, { glOnly: true }, { gls })[0].message, /inactive/);
   assert.deepEqual(adjustmentProblems({ linkType: 'GL', glCode: 'G1' }, { glOnly: true }, { gls }), []);
 
   const card = read('../components/AdjustmentMappings.jsx');
-  assert.match(card, /\{!mapping\.glOnly && \(\s*<fieldset>/, 'no GL / Customer switch for Tips');
+  assert.match(card, /const types = linkTypesOf\(mapping\);/, 'Tips: no Customer choice (linkTypesOf)');
   assert.match(card, /Excess \/ Short, Rounding Off and Tips/);
   assert.match(card, /<CodePicker/, 'the GL is chosen from the GL Master picker (pickerChoices lists ACTIVE GLs only)');
 });
@@ -35,6 +35,9 @@ test('accounts: the DSR\'s own copy in views, the current mapping on the entry f
   assert.deepEqual(accountLabel({ glCode: 'G1' }), { text: 'G1', missing: false });
   assert.deepEqual(accountLabel({ customerCode: 'C1' }), { text: 'Customer C1', missing: false }, 'Rounding Off may be linked to a customer');
   assert.deepEqual(accountLabel({}), { text: GL_NOT_SET, missing: true });
+  assert.deepEqual(accountLabel({ postToOutletCustomer: true }), { text: 'Outlet customer', missing: false }, 'Post to outlet customer: no GL needed');
+  assert.equal(recordAccount({ roundingOffToOutletCustomer: true }, field('roundingOffAmount')).text, 'Outlet customer');
+  assert.equal(mappingAccount({ roundingOff: { glCode: '', customerCode: '', postToOutletCustomer: true } }, field('roundingOffAmount')).missing, false);
   assert.equal(recordAccount({ tipsGlCode: 'G1' }, field('tips')).text, 'G1');
   assert.equal(recordAccount({ roundingOffCustomerCode: 'C1' }, field('roundingOffAmount')).text, 'Customer C1');
   assert.equal(recordAccount({}, field('roundingOffAmount')).text, 'GL not set');

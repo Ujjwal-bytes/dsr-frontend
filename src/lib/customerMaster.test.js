@@ -3,9 +3,10 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import {
   asOptions, customerOptions, glOptions, optionLabel, pickerChoices, describeValue, customerMappingRows, withCustomerMapping, customerRowEditMode, customerMappingsEqual,
-  customerMappingChangeCount, filterCustomerRows, customerRowErrors, glRowErrors, adjustmentDraftOf, adjustmentChanged, adjustmentProblems, adjustmentPayload, LINK_TYPES,
+  customerMappingChangeCount, filterCustomerRows, customerRowErrors, glRowErrors, adjustmentDraftOf, adjustmentChanged, adjustmentProblems, adjustmentPayload, LINK_TYPES, linkTypesOf,
   signedAmountProblem, signedAmountValue, signedAmountText, customerCodeProblem, customerNameProblem,
 } from './customerMaster.js';
+import { postingFormProblem, postingTargetText } from './postingTarget.js';
 import { entryIssues, ADJUSTMENT_FIELDS, FIELD_IDS } from './dsrEntry.js';
 import { dsrAdjustments } from './dsrDetail.js';
 
@@ -83,20 +84,26 @@ test('server row errors are split between the GL tab and the customer tab (indep
   assert.deepEqual(customerRowErrors('x'), {});
 });
 
-test('Excess / Short and Rounding Off mapping: exactly one of GL or customer', () => {
+test('Excess / Short, Rounding Off and Tips mapping: Post to outlet customer, or a GL, a customer or Not set (never both)', () => {
   const gls = glOptions([{ glCode: 'G1', glName: 'Excess', status: 'ACTIVE' }, { glCode: 'G2', glName: 'Other', status: 'ACTIVE' }, { glCode: 'G9', glName: 'Old', status: 'INACTIVE' }]);
   const opts = { gls, customers };
-  assert.deepEqual(LINK_TYPES.map((t) => t.value), ['GL', 'CUSTOMER']);
+  assert.deepEqual(LINK_TYPES.map((t) => t.value), ['GL', 'CUSTOMER', 'NONE']);
+  assert.deepEqual(linkTypesOf({ glOnly: true }).map((t) => t.value), ['GL', 'NONE'], 'Tips: never a customer');
   // drafts from the server
-  assert.deepEqual(adjustmentDraftOf({}), { linkType: '', glCode: '', customerCode: '' }, 'not mapped yet: no type chosen');
-  assert.deepEqual(adjustmentDraftOf({ linkType: 'GL', glCode: 'G1' }), { linkType: 'GL', glCode: 'G1', customerCode: '' });
+  assert.deepEqual(adjustmentDraftOf({}), { postToOutletCustomer: false, linkType: '', glCode: '', customerCode: '' }, 'not mapped yet: no type chosen');
+  assert.deepEqual(adjustmentDraftOf({ linkType: 'GL', glCode: 'G1' }), { postToOutletCustomer: false, linkType: 'GL', glCode: 'G1', customerCode: '' });
   assert.strictEqual(adjustmentDraftOf({ customerCode: 'C1' }).linkType, 'CUSTOMER');
-  // only the chosen link is ever sent: never both
-  assert.deepEqual(adjustmentPayload({ linkType: 'GL', glCode: 'G1', customerCode: 'C1' }), { glCode: 'G1', customerCode: '' });
-  assert.deepEqual(adjustmentPayload({ linkType: 'CUSTOMER', glCode: 'G1', customerCode: 'C1' }), { glCode: '', customerCode: 'C1' });
-  assert.deepEqual(adjustmentPayload({ linkType: '' }), { glCode: '', customerCode: '' });
-  // neither is refused before sending
+  assert.strictEqual(adjustmentDraftOf({ linkType: null, updatedAt: '2026-12-15' }).linkType, 'NONE', 'saved without a link');
+  assert.strictEqual(adjustmentDraftOf({ postToOutletCustomer: true, linkType: 'OUTLET' }).postToOutletCustomer, true);
+  // only the chosen link is ever sent: never both; ticked or Not set sends neither
+  assert.deepEqual(adjustmentPayload({ linkType: 'GL', glCode: 'G1', customerCode: 'C1' }), { postToOutletCustomer: false, glCode: 'G1', customerCode: '' });
+  assert.deepEqual(adjustmentPayload({ linkType: 'CUSTOMER', glCode: 'G1', customerCode: 'C1' }), { postToOutletCustomer: false, glCode: '', customerCode: 'C1' });
+  assert.deepEqual(adjustmentPayload({ linkType: 'NONE', glCode: 'G1' }), { postToOutletCustomer: false, glCode: '', customerCode: '' });
+  assert.deepEqual(adjustmentPayload({ postToOutletCustomer: true, linkType: 'GL', glCode: 'G1' }), { postToOutletCustomer: true, glCode: '', customerCode: '' });
+  // no choice is refused before sending; Not set and ticked are fine
   assert.deepEqual(adjustmentProblems({ linkType: '' }, {}, opts).map((p) => p.field), ['linkType']);
+  assert.deepEqual(adjustmentProblems({ linkType: 'NONE' }, {}, opts), []);
+  assert.deepEqual(adjustmentProblems({ postToOutletCustomer: true, linkType: '' }, {}, opts), []);
   assert.deepEqual(adjustmentProblems({ linkType: 'GL', glCode: '' }, {}, opts).map((p) => p.field), ['glCode']);
   assert.deepEqual(adjustmentProblems({ linkType: 'CUSTOMER', customerCode: '' }, {}, opts).map((p) => p.field), ['customerCode']);
   // valid choices; an inactive or unknown new value is refused; an unchanged inactive one is kept
@@ -110,6 +117,23 @@ test('Excess / Short and Rounding Off mapping: exactly one of GL or customer', (
   assert.ok(!adjustmentChanged({ linkType: 'GL', glCode: 'G1', customerCode: 'C1' }, saved), 'a customer picked and then abandoned is not a change');
   assert.ok(adjustmentChanged({ linkType: 'CUSTOMER', glCode: 'G1', customerCode: 'C1' }, saved), 'switching to a customer is');
   assert.ok(adjustmentChanged({ linkType: 'GL', glCode: 'G2' }, saved));
+  assert.ok(adjustmentChanged({ postToOutletCustomer: true, linkType: 'GL', glCode: 'G1' }, saved), 'ticking is a change');
+  assert.ok(!adjustmentChanged({ postToOutletCustomer: true, linkType: '' }, { postToOutletCustomer: true }), 'an unconfigured Excess / Short reads as ticked');
+});
+
+test('Collection Master "Post to outlet customer": both refused on the form, ticked hides GL / Customer; list column and text', () => {
+  assert.strictEqual(postingFormProblem({ glCode: 'G1', customerCode: 'C1' }), 'Fill either Customer or GL, not both');
+  assert.strictEqual(postingFormProblem({ glCode: 'G1', customerCode: 'C1', postToOutletCustomer: true }), null);
+  for (const row of [{}, { glCode: 'G1' }, { customerCode: 'C1' }, { glCode: '  ', customerCode: 'C1' }]) assert.strictEqual(postingFormProblem(row), null);
+  assert.deepEqual([{ postToOutletCustomer: true, glCode: 'G1' }, { glCode: 'G1' }, { customerCode: 'C1' }, {}, { glCode: 'G', customerCode: 'C' }].map(postingTargetText),
+    ['Outlet customer', 'GL', 'Customer', 'Not set', 'GL and customer: fix']);
+  const page = fs.readFileSync(new URL('../pages/admin/MasterPage.jsx', import.meta.url), 'utf8');
+  const config = page.slice(page.indexOf("  'collection-modes': {"), page.indexOf("  customers: {"));
+  assert.match(config, /name: 'postToOutletCustomer', label: 'Post to outlet customer', type: 'checkbox'/);
+  assert.strictEqual((config.match(/hiddenWhen: \(d\) => d\.postToOutletCustomer === true/g) || []).length, 2, 'GL and Customer are hidden when ticked');
+  assert.match(config, /formCheck: \(d\) => \{ const message = postingFormProblem\(d\);/);
+  assert.match(page, /header: 'Post to outlet customer'/);
+  assert.match(page, /validateFields\(formFields\.filter\(\(f\) => !f\.hiddenWhen\?\.\(formData\)\), formData\)/);
 });
 
 test('manual amounts: positive, zero, negative and decimals; validation; values sent; text on reopen', () => {
@@ -217,6 +241,6 @@ test('Customer Master subtitle describes only the Customer Master', () => {
 test('Excess / Short and Rounding Off card keeps an unsaved choice when the same mapping is loaded again', () => {
   // React StrictMode (development) loads the mappings twice on mount; a reload with unchanged data must not reset a choice already made on the card.
   const card = fs.readFileSync(new URL('../components/AdjustmentMappings.jsx', import.meta.url), 'utf8');
-  assert.match(card, /setDraft\(adjustmentDraftOf\(mapping\)\);[^\n]*\}, \[mapping\.updatedAt, mapping\.glCode, mapping\.customerCode\]\);/);
+  assert.match(card, /setDraft\(adjustmentDraftOf\(mapping\)\);[^\n]*\}, \[mapping\.updatedAt, mapping\.glCode, mapping\.customerCode, mapping\.postToOutletCustomer\]\);/);
   assert.doesNotMatch(card, /\}, \[mapping\]\);/, 'not reset on every new mapping object');
 });

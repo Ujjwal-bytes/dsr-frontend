@@ -13,6 +13,7 @@ import ItemPicker from '../../components/ItemPicker';
 import CollectionGlMapping from '../../components/CollectionGlMapping';
 import CollectionCustomerMapping from '../../components/CollectionCustomerMapping';
 import CodePicker from '../../components/CodePicker';
+import { POST_TO_OUTLET_HINT, postingFormProblem, postingTargetText } from '../../lib/postingTarget';
 import AdjustmentMappings from '../../components/AdjustmentMappings';
 import { mappingProblems, mappingsEqual, mappingChangeCount, mappingRows, mappingSummary, rowErrorMap } from '../../lib/collectionGl';
 import {
@@ -175,12 +176,16 @@ const masterConfigs = {
         { name: 'collectionCode', label: 'Collection code', hint: '2 to 30 characters: letters, digits and underscores', type: 'text', maxLength: 30, required: true, upper: true, check: collectionCodeProblem, serverMatch: /^Collection code/i },
         { name: 'collectionName', label: 'Collection name', hint: 'Up to 50 characters, on one line', type: 'text', maxLength: 50, required: true, wide: true, check: collectionNameProblem, serverMatch: /^Collection name/i },
       ] },
-      // This mode's own GL account and customer. Independent of each other and of the Revenue Head mappings; nothing is copied either way.
-      { title: 'Mappings', description: 'Optional. Kept separately from the Revenue Head mappings. Only active values can be selected.', fields: [
-        { name: 'glCode', label: 'GL account', type: 'picker', options: 'gls', noun: 'GL account', hint: 'Optional. From the GL Master.', serverMatch: /^GL Code \[/ },
-        { name: 'customerCode', label: 'Customer', type: 'picker', options: 'customers', noun: 'customer', hint: 'Optional. From the Customer Master.', serverMatch: /^Customer Code \[/ },
+      // Where SAP gets this mode's amount ("Post to outlet customer", 2026-12-15, lib/postingTarget.js): ticked = the outlet's customer (GL / Customer hidden, not
+      // used); not ticked = either the GL account or the customer, never both. Independent of the Revenue Head mappings; nothing is copied either way.
+      { title: 'Posting to SAP', description: 'Kept separately from the Revenue Head mappings. Only active values can be selected.', fields: [
+        { name: 'postToOutletCustomer', label: 'Post to outlet customer', type: 'checkbox', wide: true, hint: POST_TO_OUTLET_HINT, serverMatch: /^Post to outlet customer/ },
+        { name: 'glCode', label: 'GL account', type: 'picker', options: 'gls', noun: 'GL account', hint: 'From the GL Master. Fill either GL or Customer.', hiddenWhen: (d) => d.postToOutletCustomer === true, serverMatch: /^GL Code \[/ },
+        { name: 'customerCode', label: 'Customer', type: 'picker', options: 'customers', noun: 'customer', hint: 'From the Customer Master. Fill either Customer or GL.', hiddenWhen: (d) => d.postToOutletCustomer === true, serverMatch: /^Customer Code \[|^Fill either Customer or GL/ },
       ] },
     ],
+    // Checked on save next to the Customer field (the server refuses it too).
+    formCheck: (d) => { const message = postingFormProblem(d); return message ? { field: 'customerCode', message } : null; },
   },
   customers: {
     title: 'Customer Master',
@@ -310,7 +315,10 @@ const columnsFor = (type, lookups) => {
     case 'collection-modes':
       return [code('collectionCode', 'Collection code'), name('collectionName', 'Collection name'),
         { header: 'GL account', sortKey: 'glCode', sortLabel: 'GL code', wrap: true, className: 'hidden md:table-cell min-w-[9rem]', cell: (r) => <LinkedCell code={r.glCode} record={r.gl} nameKey="glName" missing="Not in GL Master" /> },
-        { header: 'Customer', sortKey: 'customerCode', sortLabel: 'customer code', wrap: true, className: 'hidden md:table-cell min-w-[9rem]', cell: (r) => <LinkedCell code={r.customerCode} record={r.customer} nameKey="customerName" missing="Not in Customer Master" /> }];
+        { header: 'Customer', sortKey: 'customerCode', sortLabel: 'customer code', wrap: true, className: 'hidden md:table-cell min-w-[9rem]', cell: (r) => <LinkedCell code={r.customerCode} record={r.customer} nameKey="customerName" missing="Not in Customer Master" /> },
+        { header: 'Post to outlet customer', className: 'hidden md:table-cell whitespace-nowrap', cell: (r) => (r.postToOutletCustomer === true
+          ? <span className="font-semibold text-slate-800">Yes</span>
+          : <span className="text-slate-600">No · {postingTargetText(r)}</span>) }];
     case 'customers':
       return [code('customerCode', 'Customer code'), name('customerName', 'Customer name'), sourceCol];
     case 'outlets':
@@ -474,7 +482,7 @@ const MasterPage = ({ type = 'outlets' }) => {
 
   const handleOpenCreate = () => {
     setEditingRecord(null);
-    setFormData(Object.fromEntries(fields.map((f) => [f.name, MAPPING_TYPES.includes(f.type) ? [] : ''])));
+    setFormData(Object.fromEntries(fields.map((f) => [f.name, MAPPING_TYPES.includes(f.type) ? [] : f.type === 'checkbox' ? false : ''])));
     resetForm();
     if (fields.some((f) => f.type === 'item')) loadItemOptions();
     if (usesGlMapping) loadGlMapOptions();
@@ -492,6 +500,7 @@ const MasterPage = ({ type = 'outlets' }) => {
     if (usesGlMapping) form.collectionGlMappings = record.collectionGlMappings || [];
     if (usesCustomerMapping) form.collectionCustomerMappings = record.collectionCustomerMappings || [];
     for (const f of fields) if (f.type === 'picker') form[f.name] = record[f.name] || '';
+    for (const f of fields) if (f.type === 'checkbox') form[f.name] = record[f.name] === true;
     // Display summaries the list adds (linked GL / customer) are not fields of the record: they are never sent back.
     delete form.gl;
     delete form.customer;
@@ -518,7 +527,9 @@ const MasterPage = ({ type = 'outlets' }) => {
     e.preventDefault();
     if (submittingRef.current || formConflict) return; // one save at a time, even on a double click / double Enter
     setFormError('');
-    const errors = validateFields(formFields, formData);
+    const errors = validateFields(formFields.filter((f) => !f.hiddenWhen?.(formData)), formData);
+    const formProblem = config.formCheck?.(formData);
+    if (formProblem && !errors[formProblem.field]) errors[formProblem.field] = formProblem.message;
     setFieldErrors(errors);
     const firstInvalid = formFields.find((f) => errors[f.name]);
     if (firstInvalid) { focusField(firstInvalid.name); return; }
@@ -727,6 +738,14 @@ const MasterPage = ({ type = 'outlets' }) => {
         />
       );
     }
+    if (field.type === 'checkbox') {
+      return (
+        <label className="inline-flex items-center gap-2 text-table text-slate-800">
+          <input {...props} type="checkbox" className="h-4 w-4" checked={value === true} onChange={(e) => setValue(field.name, e.target.checked)} />
+          {value === true ? 'Yes: posts to the outlet\'s customer' : 'No'}
+        </label>
+      );
+    }
     if (field.type === 'picker') {
       return (
         <>
@@ -910,7 +929,7 @@ const MasterPage = ({ type = 'outlets' }) => {
             <div key={section.title || section.tab || i} hidden={Boolean(firstTab) && (section.tab || firstTab) !== formTab} role={firstTab ? 'tabpanel' : undefined}>
             {MAPPING_TYPES.includes(section.fields[0].type) ? renderControl(section.fields[0], {}) : (
             <FormSection title={section.title} description={section.description}>
-              {section.fields.map((field) => (
+              {section.fields.filter((field) => !field.hiddenWhen?.(formData)).map((field) => (
                 <Field
                   key={field.name}
                   id={`mf-${field.name}`}

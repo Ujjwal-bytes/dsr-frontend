@@ -86,5 +86,5 @@ test('the Revenue Head screen selects an item, shows it in the list, and keeps R
   assert.doesNotMatch(page, /f\.type === 'item'\) return \{ \.\.\.f, required:/, 'the item field keeps required: true for every record');
   assert.match(page, /\|\| Boolean\(field\.followsItem\);/, 'the display name input is always read-only');
   assert.match(page, /Choose its item to save changes/, 'a pre-integration head says why');
-  assert.match(page, /const errors = validateFields\(formFields, formData\);/);
+  assert.match(page, /const errors = validateFields\(formFields\.filter\(\(f\) => !f\.hiddenWhen\?\.\(formData\)\), formData\);/);
 });
