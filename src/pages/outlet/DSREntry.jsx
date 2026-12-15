@@ -14,7 +14,7 @@ import { LoadingState } from '../../components/ui';
 import { ExcessShortValue } from '../../components/DsrView';
 import NoDsrDeclarationPage, { MarkNoDsrButton } from '../../components/NoDsrDeclaration';
 import { isNoDsr } from '../../lib/noDsr';
-import { signedAmountText, signedAmountValue, signedAmountProblem } from '../../lib/customerMaster';
+import { signedAmountText, signedAmountValue } from '../../lib/customerMaster';
 import AmountInput from '../../components/AmountInput';
 import CollectionEntry from '../../components/CollectionEntry';
 import { AdjustmentBoxFields } from '../../components/AdjustmentBox';
@@ -28,7 +28,7 @@ import {
   entryIssues, nonNegativeProblem, submitChecklist, FIELD_IDS, DOCUMENT_SLOTS, revenueDocumentCount, documentsOfSlot, collectionRows, enteredKeys, visibleCollectionRows, initialCollectionView,
   exitLink, exitLabel, businessTodayKey, isFutureDateKey, FUTURE_DATE_MESSAGE,
   isEditableStatus, existingDsrMessage, SUBMITTED_MESSAGE, RESUBMITTED_MESSAGE, initialBusinessDate, isDateKey, dateNavigationTarget, DATE_PICK_HINT,
-  ADJUSTMENT_FIELDS, READ_ONLY_INPUT, SYSTEM_GENERATED_HINT, NOT_GENERATED, revenueDocumentReferences, collectionNumberOf,
+  ADJUSTMENT_FIELDS, unsignedAdjustmentProblem, splitCheck, savedAsText, READ_ONLY_INPUT, SYSTEM_GENERATED_HINT, NOT_GENERATED, revenueDocumentReferences, collectionNumberOf,
 } from '../../lib/dsrEntry';
 
 const toNumber = (v) => (v === '' || v === undefined ? 0 : Number(v));
@@ -141,7 +141,7 @@ const DSREntry = () => {
   const [collectionOptions, setCollectionOptions] = useState([]); // what the server says can be newly selected: active Collection Master modes of this DSR's template
   const [tips, setTips] = useState('');
   const [discounts, setDiscounts] = useState('');
-  const [adjustments, setAdjustments] = useState({ excessShortAmount: '', roundingOffAmount: '' }); // typed text of the manual adjustments (signed)
+  const [adjustments, setAdjustments] = useState({ excessShortAmount: '', roundingOffAmount: '' }); // typed AMOUNT of the manual adjustments (no sign; display mode: the saved signed value)
   const [hasVariation, setHasVariation] = useState(false);
   const [variationRemarks, setVariationRemarks] = useState('');
   const [finalRemarks, setFinalRemarks] = useState('');
@@ -183,7 +183,9 @@ const DSREntry = () => {
           setCollectionView(initialCollectionView(gridCollectionRows(collectionRows(options, record.collections)), savedAmounts));
           setTips(record.tips ? String(record.tips) : '');
           setDiscounts(record.discountsComplimentary ? String(record.discountsComplimentary) : '');
-          setAdjustments({ excessShortAmount: signedAmountText(record.excessShortAmount), roundingOffAmount: signedAmountText(record.roundingOffAmount) });
+          // Editable: the amount only (the server sets the sign again on save). Display mode: the saved signed value, as the DSR view shows it.
+          const asText = (v) => signedAmountText(isEditableStatus(record.status) ? Math.abs(v || 0) : v);
+          setAdjustments({ excessShortAmount: asText(record.excessShortAmount), roundingOffAmount: asText(record.roundingOffAmount) });
           setHasVariation(record.hasVariation);
           setVariationRemarks(record.variationRemarks || '');
           setFinalRemarks(record.finalRemarks || '');
@@ -366,9 +368,13 @@ const DSREntry = () => {
   const boxShown = readOnly ? boxFields.filter((f) => { const n = Number(boxValueOf(f) || 0); return Number.isFinite(n) && n !== 0; }) : boxFields;
   const gridLines = gridCollectionRows(collectionLines);
   const today = businessTodayKey(); // re-read on every render, so a form left open past midnight IST moves on with the day
+  // Manual Excess / Short + Rounding Off against the Short / Excess (rule 2026-12-15): checked live while editing a template that shows them.
+  const splitShown = !readOnly && shownAdjustments.length > 0;
+  const split = splitCheck(calc.excessShort, adjustments.excessShortAmount, adjustments.roundingOffAmount);
   const rules = {
     businessDate, today, outletId, taxProblems: calc.taxProblems, hasVariation, variationRemarks, revenueDocuments: revenueDocumentCount(documents), required,
     adjustments: shownAdjustments.map((a) => ({ key: a.key, label: a.label, value: adjustments[a.key] })),
+    split: splitShown ? split : undefined,
     nonNegative: boxFields.filter((f) => f.kind === 'collection' && !f.signed).map((f) => ({ key: `col-${f.code}`, label: f.label, value: collections[f.code] })),
     boxIssues: boxFieldIssues(boxFields.filter((f) => f.kind === 'collection'), (f) => collections[f.code], (f) => collectionRemarks[f.code]),
     existing: editing ? null : found, // a NEW form cannot save a second DSR for an outlet + date that already has one
@@ -952,9 +958,18 @@ const DSREntry = () => {
                     const negative = nonNegativeProblem(collections[f.code], f.label);
                     return negative ? `${negative}.` : undefined;
                   }
-                  if (f.kind !== 'manual') return undefined;
-                  const live = signedAmountProblem(adjustments[f.id], f.label);
+                  if (f.kind !== 'manual' || readOnly) return undefined;
+                  const live = unsignedAdjustmentProblem(adjustments[f.id], f.label);
                   return issueOf(f.id) || (live ? `${live}.` : undefined);
+                }}
+                noteOf={(f) => (f.kind === 'manual' && splitShown ? savedAsText(adjustments[f.id], calc.excessShort) : '')}
+                check={splitShown ? split : undefined}
+                // The Total adds Manual Excess / Short and Rounding Off with the sign they will be saved with.
+                totalValueOf={(f) => {
+                  const v = boxValueOf(f);
+                  if (f.kind !== 'manual' || readOnly || unsignedAdjustmentProblem(v, f.label)) return v;
+                  const n = Math.abs(Number(String(v ?? '').trim() || 0));
+                  return calc.excessShort < 0 ? -n : n;
                 }}
                 remarkOf={(f) => collectionRemarks[f.code] ?? ''}
                 onRemarkChange={(f, v) => { setDirty(true); setCollectionRemarks((r) => ({ ...r, [f.code]: v })); }}

@@ -3,7 +3,6 @@
 // first. The server validates again on save and submit and stays authoritative.
 
 import { DOCUMENT_CATEGORIES } from './attachments.js';
-import { signedAmountProblem } from './customerMaster.js';
 
 // The business day today, as YYYY-MM-DD, in India time (Asia/Kolkata, UTC+05:30, no daylight saving): the same business time zone the
 // server uses (backend config/businessCalendar). Never the browser's time zone and never UTC, so at 00:30 IST the new day is already today.
@@ -39,8 +38,10 @@ export const FIELD_IDS = {
   excessShortAmount: 'esa', roundingOffAmount: 'roa',
 };
 
-// The two manually entered adjustments, each shown only when the DSR's template turns it on (layout.showExcessShort / showRoundingOff). Signed amounts: positive,
-// zero and negative, with up to 2 decimals. They are recorded on the DSR and are NOT part of any total; the calculated Excess / Short is unchanged.
+// The two manually entered adjustments, each shown only when the DSR's template turns it on (layout.showExcessShort / showRoundingOff). They are recorded on
+// the DSR and are NOT part of any total; the calculated Excess / Short is unchanged. Rule 2026-12-15: the user types only the AMOUNT (0 or positive, up to 2
+// decimals, no minus sign); the server saves both with the sign of the Short / Excess (Short = negative, Excess = positive) and refuses the save / submit unless
+// Manual + Rounding Off = the Short / Excess (both 0 when there is none). splitCheck / savedAsText below show the same rule live on the form.
 export const ADJUSTMENT_FIELDS = [
   { key: 'excessShortAmount', flag: 'showExcessShort', label: 'Manual Excess / Short' },
   { key: 'roundingOffAmount', flag: 'showRoundingOff', label: 'Rounding Off' },
@@ -108,16 +109,18 @@ export const nonNegativeProblem = (value, label) => (String(value ?? '').trim() 
 
 export const entryIssues = ({
   forSubmit = false, businessDate, outletId, taxProblems = [], hasVariation = false, variationRemarks = '', revenueDocuments = 0, required = [], adjustments = [], today, existing,
-  nonNegative = [], boxIssues = [],
+  nonNegative = [], boxIssues = [], split,
 }) => {
   const out = [];
   if (!businessDate) out.push({ key: 'businessDate', message: 'Business Date is required.' });
   else if (isFutureDateKey(businessDate, today)) out.push({ key: 'businessDate', message: FUTURE_DATE_MESSAGE });
   else if (existing) out.push({ key: 'businessDate', message: `${existingDsrMessage(existing.status)} Open it instead of entering a second one.` });
   for (const a of adjustments) {
-    const problem = signedAmountProblem(a.value, a.label);
+    const problem = unsignedAdjustmentProblem(a.value, a.label);
     if (problem) out.push({ key: a.key, message: `${problem}.` });
   }
+  // Manual Excess / Short + Rounding Off must equal the Short / Excess (blocks Save and Submit, as on the server).
+  if (split && !split.ok) out.push({ key: SPLIT_KEY, message: split.message });
   for (const a of nonNegative) {
     const problem = nonNegativeProblem(a.value, a.label);
     if (problem) out.push({ key: a.key, message: `${problem}.` });
@@ -153,3 +156,39 @@ export const listLinkForDate = (businessDate) => (/^\d{4}-\d{2}-\d{2}$/.test(bus
 // enter DSRs but not list them returns to the dashboard instead of an access-denied page.
 export const exitLink = (canList, businessDate) => (canList ? listLinkForDate(businessDate) : '/dashboard');
 export const exitLabel = (canList) => (canList ? 'DSR List' : 'Dashboard');
+
+// ---- Manual Excess / Short and Rounding Off: amount only, the sign comes from the Short / Excess (rule 2026-12-15) ----------------------------------------
+const MINUS_MESSAGE = 'enter the amount without a minus sign. The sign is set from the Short / Excess';
+// The typed text: blank, 0 or a positive amount with up to 2 decimals. Returns a message (no final full stop) or ''.
+export const unsignedAdjustmentProblem = (value, label) => {
+  const s = String(value ?? '').trim();
+  if (!s) return '';
+  if (s.startsWith('-')) return `${label}: ${MINUS_MESSAGE}`;
+  if (!/^\+?(\d+(\.\d*)?|\.\d+)$/.test(s)) return `${label}: enter a number, for example 12.50`;
+  if (/\.\d{3,}$/.test(s)) return `${label}: use at most 2 decimal places`;
+  return '';
+};
+export const SPLIT_KEY = 'adjustmentSplit';
+const paise = (v) => {
+  const n = Number(String(v ?? '').trim() || 0);
+  return Number.isFinite(n) ? Math.round(Math.abs(n) * 100) : 0;
+};
+const money = (p) => (p / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// `diff` = Total Collection - Gross Revenue (the calculated Excess / Short). { ok, kind ('Short' | 'Excess' | ''), message } with the server's message.
+export const splitCheck = (diff, manual, rounding) => {
+  const target = Math.abs(Math.round((Number(diff) || 0) * 100));
+  const entered = paise(manual) + paise(rounding);
+  const kind = (Number(diff) || 0) < 0 && target ? 'Short' : target ? 'Excess' : '';
+  if (entered === target) {
+    return { ok: true, kind, message: target ? `Manual Excess/Short + Rounding Off = ${money(entered)}: matches the ${kind}.` : 'No Short / Excess: Manual Excess/Short and Rounding Off are 0.' };
+  }
+  return { ok: false, kind, message: `Manual Excess/Short + Rounding Off must equal the ${kind || 'Short/Excess'} of ${money(target)}. Difference: ${money(Math.abs(target - entered))}.` };
+};
+// What the server will store for a typed amount: "Saved as −1,000.00 (Short)", "Saved as 200.40 (Excess)", "Saved as 0.00". '' for an invalid text.
+export const savedAsText = (value, diff) => {
+  if (unsignedAdjustmentProblem(value, 'x')) return '';
+  const p = paise(value);
+  const d = Math.round((Number(diff) || 0) * 100);
+  if (!p) return 'Saved as 0.00';
+  return d < 0 ? `Saved as −${money(p)} (Short)` : `Saved as ${money(p)} (Excess)`;
+};

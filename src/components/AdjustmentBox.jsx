@@ -36,10 +36,13 @@ const NO_SPINNER = '[appearance:textfield] [&::-webkit-inner-spin-button]:appear
 // field's validation message; `notOffered(f)` is true for a saved collection mode that the template no longer offers. `accountOf(f)` is the account the
 // save will copy (Tips, Rounding Off; lib/adjustmentBox mappingAccount), shown under the field.
 // A field with `remark` (Other Adjustment) also has a text input under the amount: `remarkOf(f)` its text, `onRemarkChange(f, text)`, `remarkErrorOf(f)`.
-// A `signed` field takes a negative amount too. Below the inputs, the Total row follows what is typed, live.
+// A `signed` field takes a negative amount too. Below the inputs, the Total row follows what is typed, live (`totalValueOf`: the value the Total adds, e.g.
+// Manual Excess / Short with the sign it will be saved with; default valueOf). `noteOf(f)`: a line under the field ("Saved as −1,000.00 (Short)"); `check`:
+// { ok, message } shown under the fields (Manual + Rounding Off = the Short / Excess).
 export const AdjustmentBoxFields = ({
   fields, valueOf, onChange, errorOf = () => undefined, notOffered = () => false, accountOf = () => undefined,
   remarkOf = () => '', onRemarkChange = () => {}, remarkErrorOf = () => undefined, readOnly = false,
+  noteOf = () => '', check, totalValueOf,
 }) => (
   <>
     <ul className="grid gap-x-6 gap-y-4 md:grid-cols-2" data-testid="adjustment-box">
@@ -52,6 +55,7 @@ export const AdjustmentBoxFields = ({
             <label className="label" htmlFor={inputId}>{f.label}</label>
             <AmountInput
               id={inputId}
+              // text input for Manual Excess / Short and Rounding Off too, so a typed minus sign gets its message (they take amounts only)
               signed={f.kind === 'manual' || f.signed === true}
               value={valueOf(f) ?? ''}
               onChange={(v) => onChange(f, v)}
@@ -89,12 +93,16 @@ export const AdjustmentBoxFields = ({
               );
             })()}
             {stale && <p className="mt-0.5 text-caption text-amber-700">No longer offered. Clear it to remove it from this DSR.</p>}
+            {noteOf(f) && <p data-testid="adjustment-saved-as" className="mt-0.5 text-caption font-medium text-slate-700">{noteOf(f)}</p>}
             <AccountTag info={accountOf(f)} prefix="Posts to: " />
           </li>
         );
       })}
     </ul>
-    <AdjustmentBoxTotal total={boxTotal(fields, valueOf)} className="mt-5 border-t border-slate-200 pt-1" />
+    {check && (
+      <p data-testid="adjustment-split-check" role="status" className={`mt-4 text-helper font-medium ${check.ok ? 'text-emerald-700' : 'text-rose-700'}`}>{check.message}</p>
+    )}
+    <AdjustmentBoxTotal total={boxTotal(fields, totalValueOf || valueOf)} className="mt-5 border-t border-slate-200 pt-1" />
   </>
 );
 

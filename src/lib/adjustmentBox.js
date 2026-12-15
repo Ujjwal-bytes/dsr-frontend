@@ -100,7 +100,8 @@ export const shownBoxFields = (fields = []) => fields.filter((f) => Number(f.val
 const invalidAmount = (v, f) => {
   if (typeof v === 'number') return !Number.isFinite(v);
   if (signedAmountProblem(v, f.label)) return true;
-  return f.kind !== 'manual' && !f.signed && Number(v) < 0;
+  // typed text: only a signed field (Other Adjustment) may be negative; Manual Excess / Short and Rounding Off are typed as amounts (rule 2026-12-15)
+  return !f.signed && Number(v) < 0;
 };
 
 const blank = (v) => v === undefined || v === null || String(v).trim() === '';

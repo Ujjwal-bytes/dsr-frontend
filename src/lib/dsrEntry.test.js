@@ -45,7 +45,7 @@ test('a complete DSR has no issues for save or submit', () => {
   assert.deepStrictEqual(entryIssues({ ...ok, forSubmit: true }), []);
 });
 
-test('Credit Sale, Advance and Advance Adjust accept only zero or a positive amount; Manual Excess / Short may be negative', () => {
+test('Credit Sale, Advance and Advance Adjust accept only zero or a positive amount; so does Manual Excess / Short (its sign comes from the Short / Excess)', () => {
   assert.deepStrictEqual(['', '0', '500', 12.5, undefined].map((v) => nonNegativeProblem(v, 'Credit Sale')), ['', '', '', '', '']);
   assert.strictEqual(nonNegativeProblem('-1', 'Credit Sale'), 'Credit Sale cannot be negative: enter 0 or a positive amount');
   const issues = entryIssues({
@@ -53,7 +53,10 @@ test('Credit Sale, Advance and Advance Adjust accept only zero or a positive amo
     nonNegative: [{ key: 'col-CREDIT_SALE', label: 'Credit Sale', value: '-500' }, { key: 'col-ADVANCE', label: 'Advance', value: '300' }],
     adjustments: [{ key: 'excessShortAmount', label: 'Manual Excess / Short', value: '-2' }],
   });
-  assert.deepStrictEqual(issues, [{ key: 'col-CREDIT_SALE', message: 'Credit Sale cannot be negative: enter 0 or a positive amount.' }]);
+  assert.deepStrictEqual(issues, [
+    { key: 'excessShortAmount', message: 'Manual Excess / Short: enter the amount without a minus sign. The sign is set from the Short / Excess.' },
+    { key: 'col-CREDIT_SALE', message: 'Credit Sale cannot be negative: enter 0 or a positive amount.' },
+  ]);
 });
 
 test('save checks date, outlet, tax configuration and variation remarks (same messages as before)', () => {
@@ -215,4 +218,32 @@ test('the DSR entry form has no WBS field and never sends a WBS (the server copi
   const lib = await import('./dsrEntry.js');
   assert.strictEqual(lib.WBS_MAX, undefined);
   assert.strictEqual(lib.WBS_HINT, undefined);
+});
+
+test('Manual Excess / Short and Rounding Off: amounts only, sign from the Short / Excess, live note and check; a mismatch blocks Save and Submit (rule 2026-12-15)', async () => {
+  const { unsignedAdjustmentProblem, splitCheck, savedAsText, SPLIT_KEY, entryIssues: issuesOf } = await import('./dsrEntry.js');
+  // a typed minus sign is refused with a clear message; 0 / positive / 2 decimals are fine
+  assert.strictEqual(unsignedAdjustmentProblem('-1000', 'Manual Excess / Short'), 'Manual Excess / Short: enter the amount without a minus sign. The sign is set from the Short / Excess');
+  assert.strictEqual(unsignedAdjustmentProblem('-', 'Rounding Off'), 'Rounding Off: enter the amount without a minus sign. The sign is set from the Short / Excess');
+  assert.deepStrictEqual(['', '0', '1000', '0.40', ' 7 '].map((v) => unsignedAdjustmentProblem(v, 'X')), ['', '', '', '', '']);
+  assert.match(unsignedAdjustmentProblem('1.234', 'X'), /2 decimal/);
+  // Short 1001 = 1000 + 1
+  assert.deepStrictEqual(splitCheck(-1001, '1000', '1'), { ok: true, kind: 'Short', message: 'Manual Excess/Short + Rounding Off = 1,001.00: matches the Short.' });
+  assert.strictEqual(savedAsText('1000', -1001), 'Saved as −1,000.00 (Short)');
+  assert.strictEqual(savedAsText('1', -1001), 'Saved as −1.00 (Short)');
+  // Excess 200.40 = 200 + 0.40
+  assert.strictEqual(splitCheck(200.4, '200', '0.40').ok, true);
+  assert.strictEqual(savedAsText('0.40', 200.4), 'Saved as 0.40 (Excess)');
+  // zero: both must be 0
+  assert.deepStrictEqual(splitCheck(0, '', '0'), { ok: true, kind: '', message: 'No Short / Excess: Manual Excess/Short and Rounding Off are 0.' });
+  assert.strictEqual(splitCheck(0, '', '0.40').message, 'Manual Excess/Short + Rounding Off must equal the Short/Excess of 0.00. Difference: 0.40.');
+  assert.strictEqual(savedAsText('', -5), 'Saved as 0.00');
+  // mismatch: the server's message, and it blocks Save and Submit
+  const split = splitCheck(-1001, '1000', '0.50');
+  assert.strictEqual(split.message, 'Manual Excess/Short + Rounding Off must equal the Short of 1,001.00. Difference: 0.50.');
+  for (const forSubmit of [false, true]) {
+    assert.deepStrictEqual(issuesOf({ forSubmit, businessDate: '2026-12-01', outletId: 'o', revenueDocuments: 1, split }), [{ key: SPLIT_KEY, message: split.message }]);
+  }
+  assert.deepStrictEqual(issuesOf({ businessDate: '2026-12-01', outletId: 'o', split: splitCheck(-1001, '1000', '1') }), [], 'a match blocks nothing');
+  assert.strictEqual(savedAsText('-5', -1), '', 'no note for an invalid amount');
 });

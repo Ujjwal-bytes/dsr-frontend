@@ -131,7 +131,7 @@ test('DSR entry: the two adjustments are fields with ids and are validated like 
   assert.strictEqual(FIELD_IDS.excessShortAmount, 'esa');
   assert.strictEqual(FIELD_IDS.roundingOffAmount, 'roa');
   const issues = entryIssues({ businessDate: '2026-06-01', outletId: 'o1', adjustments: [{ key: 'excessShortAmount', label: 'Manual Excess / Short', value: '1.239' }, { key: 'roundingOffAmount', label: 'Rounding Off', value: '-0.5' }] });
-  assert.deepEqual(issues.map((i) => i.key), ['excessShortAmount']);
+  assert.deepEqual(issues.map((i) => i.key), ['excessShortAmount', 'roundingOffAmount'], 'too many decimals, and a minus sign (amounts only since 2026-12-15)');
   assert.deepEqual(entryIssues({ businessDate: '2026-06-01', outletId: 'o1' }), [], 'no adjustments shown: nothing new to check');
 });
 
@@ -194,13 +194,13 @@ test('manual amounts: invalid text is an error, never a silent 0; negatives and 
   assert.match(signedAmountProblem('-1.234', 'X'), /2 decimal/);
   // the form refuses to save while the text is invalid (the issue blocks the save, and its message names the field)
   const issues = entryIssues({ businessDate: '2026-06-01', outletId: 'o1', adjustments: [{ key: 'excessShortAmount', label: 'Manual Excess / Short', value: 'abc' }] });
-  assert.deepStrictEqual(issues.map((i) => [i.key, i.message]), [['excessShortAmount', 'Manual Excess / Short: enter a number, for example 12.50 or -3.75.']]);
+  assert.deepStrictEqual(issues.map((i) => [i.key, i.message]), [['excessShortAmount', 'Manual Excess / Short: enter a number, for example 12.50.']]);
   // the signed input is a text box that keeps what was typed (a number input would hand the page '' for invalid text); other amounts are unchanged
   const input = fs.readFileSync(new URL('../components/AmountInput.jsx', import.meta.url), 'utf8');
   assert.match(input, /signed \? \(\s*<input\s+id=\{id\}\s+type="text"/);
   assert.match(input, /\) : \(\s*<input\s+id=\{id\}\s+type="number"\s+inputMode="decimal"\s+min="0"/);
   const entry = fs.readFileSync(new URL('../pages/outlet/DSREntry.jsx', import.meta.url), 'utf8');
-  assert.match(entry, /const live = signedAmountProblem\(adjustments\[f\.id\], f\.label\);/, 'the error shows while typing, not only on Save');
+  assert.match(entry, /const live = unsignedAdjustmentProblem\(adjustments\[f\.id\], f\.label\);/, 'the error shows while typing, not only on Save');
   // The summary shows totals only: the manual adjustments (and their live error) are in the Excess / Short & Adjustments box alone.
   const summary = entry.slice(entry.indexOf('aria-label="DSR summary"'));
   assert.doesNotMatch(summary, /shownAdjustments|Manual adjustments are recorded separately|>Invalid</);

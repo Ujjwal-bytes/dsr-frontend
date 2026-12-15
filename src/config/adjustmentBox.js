@@ -3,7 +3,8 @@
 // in collections[]) but are left out of Total Collection, the calculated Excess / Short, the Collection-wise report and the SAP C document (backend
 // config/adjustmentBox.js, utils/dsrCalc.js computeTotals); Tips, Discounts / Complimentary, Manual Excess / Short and Rounding Off stay outside every total.
 //
-// kind 'manual'    : a signed DSR field (positive, zero or negative), shown when the template's `flag` is on or the DSR holds a saved non-zero amount.
+// kind 'manual'    : a DSR field typed as an AMOUNT only (0 or positive; rule 2026-12-15) and saved with the sign of the Short / Excess (Short = negative,
+//                    Excess = positive; lib/dsrEntry splitCheck). Shown when the template's `flag` is on or the DSR holds a saved non-zero amount.
 // kind 'reference' : a non-negative DSR field, shown when the template's `flag` is on (read-only views also show a saved non-zero amount).
 // kind 'collection': a collection mode, matched by CODE only (Collection Master collectionCode = template layout.collectionModes[].key = DSR
 //                    collections[].modeKey), never by label. Found on 2026-12-01 in the local collectionmodes master and the DSR_LAYOUT_A / DSR_LAYOUT_B
@@ -20,8 +21,8 @@
 export const ADJUSTMENT_BOX = {
   title: 'Excess / Short & Adjustments',
   fields: [
-    { id: 'excessShortAmount', kind: 'manual', flag: 'showExcessShort', label: 'Manual Excess / Short', hint: 'Excess (positive) or short (negative) to record. Separate from the calculated Excess / Short. Not in any total.' },
-    { id: 'roundingOffAmount', kind: 'manual', flag: 'showRoundingOff', label: 'Rounding Off', account: 'roundingOff', hint: 'Positive or negative. Recorded for reference; not in any total.' },
+    { id: 'excessShortAmount', kind: 'manual', flag: 'showExcessShort', label: 'Manual Excess / Short', hint: 'Amount only: the sign follows the Short / Excess. With Rounding Off it must equal the Short / Excess. Not in any total.' },
+    { id: 'roundingOffAmount', kind: 'manual', flag: 'showRoundingOff', label: 'Rounding Off', account: 'roundingOff', hint: 'Amount only: the sign follows the Short / Excess. Not in any total.' },
     { id: 'tips', kind: 'reference', flag: 'showTips', label: 'Tips', account: 'tips', hint: 'Recorded for reference only; not in any total.' },
     { id: 'discountsComplimentary', kind: 'reference', flag: 'showDiscounts', label: 'Discounts / Complimentary', hint: 'Not posted; not in any total.' },
     { id: 'advance', kind: 'collection', code: 'ADVANCE', label: 'Advance', hint: 'Money received for a future sale. Not added to Total Collection.' },
