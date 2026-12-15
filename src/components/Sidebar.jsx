@@ -2,28 +2,41 @@ import React, { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, FilePlus2, FileText, ClipboardCheck, BarChart3, FileCog, Users, ShieldCheck, Database,
-  ScrollText, LogOut, ChevronDown, Store, Receipt, Package, Wallet, Contact, Percent, BookOpen, Building2, Briefcase, MapPin, X,
+  ScrollText, Send, LogOut, ChevronDown, Store, Receipt, Package, Wallet, Contact, Percent, BookOpen, Building2, Briefcase, MapPin, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { NAV_VISIBLE } from '../lib/hiddenModules';
 import { canUseVerificationQueue } from '../lib/access';
 import { APP_NAME, LOGO_SRC } from '../config/brand';
 
+// The name is live text in two greens, split before its second capital ("Sales" + "Track"); a name without one is all
+// in the first colour. The dark greens are for light backgrounds: on the login page's dark brand panel (`onDark`)
+// the name is white and light green so it stays readable.
+const NAME_PARTS = APP_NAME.match(/^(.+?)([A-Z].*)$/)?.slice(1) || [APP_NAME, ''];
+const NAME_COLORS = { light: ['#145A32', '#2E8B4F'], dark: ['#FFFFFF', '#B8F2C9'] };
+
 // The product logo and name (both from config/brand.js). `onDark` is for the login page's dark green brand panel.
 // When the name is shown beside it the image is decorative (alt=""), so screen readers do not read the name twice;
 // with `showName={false}` the logo stands alone and carries the name as its alt text.
-export const Logo = ({ className = '', onDark = false, showName = true }) => (
-  <div className={`flex items-center gap-3 ${className}`}>
-    <img
-      src={LOGO_SRC}
-      alt={showName ? '' : APP_NAME}
-      width={40}
-      height={40}
-      className={`h-10 w-10 shrink-0 rounded-[9px] ${onDark ? 'ring-1 ring-white/25' : 'shadow-sm'}`}
-    />
-    {showName && <span className={`text-card font-bold tracking-tight ${onDark ? 'text-white' : 'text-slate-900'}`}>{APP_NAME}</span>}
-  </div>
-);
+export const Logo = ({ className = '', onDark = false, showName = true }) => {
+  const [first, second] = NAME_COLORS[onDark ? 'dark' : 'light'];
+  return (
+    <div className={`flex items-center gap-3 ${className}`}>
+      <img
+        src={LOGO_SRC}
+        alt={showName ? '' : APP_NAME}
+        width={40}
+        height={40}
+        className={`h-10 w-10 shrink-0 rounded-[9px] ${onDark ? 'ring-1 ring-white/25' : 'shadow-sm'}`}
+      />
+      {showName && (
+        <span className="text-card font-bold tracking-tight">
+          <span style={{ color: first }}>{NAME_PARTS[0]}</span><span style={{ color: second }}>{NAME_PARTS[1]}</span>
+        </span>
+      )}
+    </div>
+  );
+};
 
 const SectionLabel = ({ children }) => (
   <div className="px-4 pb-2 text-caption font-semibold uppercase tracking-wider text-slate-400">{children}</div>
@@ -68,6 +81,8 @@ const Sidebar = ({ onNavigate, onClose }) => {
   const isAdminArea = roleCode === 'ADMIN' || hasPermission('USER_READ');
   // The Audit Log follows AUDIT_READ alone (the same rule as its route guard and its API), so it can open the Administration section on its own.
   const showAudit = NAV_VISIBLE.auditLog && hasPermission('AUDIT_READ');
+  // SAP Postings: SAP_READ (Admin-only), the same rule as its route guard and its API.
+  const showSap = hasPermission('SAP_READ');
   const masters = MASTERS.filter((m) => hasPermission(m.perm));
   const mastersActive = masters.some((m) => pathname.startsWith(m.to));
   const [mastersOpen, setMastersOpen] = useState(mastersActive);
@@ -81,7 +96,7 @@ const Sidebar = ({ onNavigate, onClose }) => {
         )}
       </div>
 
-      <nav className="-ml-4 flex-1 space-y-6 overflow-y-auto pl-4 pr-1" aria-label="Sections">
+      <nav className="-ml-4 flex-1 space-y-6 overflow-y-auto overscroll-y-contain pl-4 pr-1" aria-label="Sections">
         <div>
           <SectionLabel>Menu</SectionLabel>
           <div className="space-y-0.5">
@@ -98,7 +113,7 @@ const Sidebar = ({ onNavigate, onClose }) => {
           </div>
         </div>
 
-        {(isAdminArea || showAudit) && (
+        {(isAdminArea || showAudit || showSap) && (
           <div>
             <SectionLabel>Administration</SectionLabel>
             <div className="space-y-0.5">
@@ -144,6 +159,7 @@ const Sidebar = ({ onNavigate, onClose }) => {
               )}
 
               {showAudit && <Item to="/admin/audit" icon={ScrollText} onNavigate={onNavigate}>Audit Log</Item>}
+              {showSap && <Item to="/admin/sap-postings" icon={Send} onNavigate={onNavigate}>SAP Postings</Item>}
             </div>
           </div>
         )}

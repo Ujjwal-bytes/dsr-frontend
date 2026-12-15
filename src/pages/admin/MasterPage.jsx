@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Pencil } from 'lucide-react';
 import API from '../../lib/api';
 import DataTable from '../../components/DataTable';
+import ExportButton from '../../components/ExportButton';
 import StatusBadge from '../../components/StatusBadge';
 import { PageHeader } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
@@ -250,7 +251,7 @@ const REF_READ = { locations: 'LOCATION_READ', brands: 'BRAND_READ', 'business-a
 
 const FIRST = 'pl-4 sm:pl-5';
 const muted = (v) => <span className="text-slate-600">{orDash(v)}</span>;
-const sourceCol = { header: 'Source', className: 'hidden lg:table-cell', cell: (r) => <span className="text-helper text-slate-500">{r.source || 'DSR'}</span> };
+const sourceCol = { header: 'Source', sortKey: 'source', className: 'hidden lg:table-cell', cell: (r) => <span className="text-helper text-slate-500">{r.source || 'DSR'}</span> };
 
 // A referenced master in a table cell: its name with the stored code underneath; the code alone when no single name is known.
 const RefCell = ({ map, code, children }) => {
@@ -265,8 +266,8 @@ const RefCell = ({ map, code, children }) => {
 };
 
 const columnsFor = (type, lookups) => {
-  const code = (key, header = 'Code') => ({ header, className: FIRST, cell: (r) => <Code strong>{r[key]}</Code> });
-  const name = (key, header) => ({ header, wrap: true, className: 'min-w-[12rem]', cell: (r) => <span className="font-medium text-slate-900">{orDash(r[key])}</span> });
+  const code = (key, header = 'Code') => ({ header, sortKey: key, className: FIRST, cell: (r) => <Code strong>{r[key]}</Code> });
+  const name = (key, header) => ({ header, sortKey: key, wrap: true, className: 'min-w-[12rem]', cell: (r) => <span className="font-medium text-slate-900">{orDash(r[key])}</span> });
   switch (type) {
     case 'locations':
       return [code('locationCode'), name('locationName', 'Location name'), sourceCol];
@@ -274,8 +275,8 @@ const columnsFor = (type, lookups) => {
       return [code('brandCode'), name('brandName', 'Brand name'), sourceCol];
     case 'business-areas':
       return [code('businessAreaCode'), name('businessAreaName', 'Business area name'),
-        { header: 'Profit center', cell: (r) => <Code>{orDash(r.profitCenter)}</Code> },
-        { header: 'Company code', cell: (r) => <Code>{orDash(r.companyCode)}</Code> },
+        { header: 'Profit center', sortKey: 'profitCenter', cell: (r) => <Code>{orDash(r.profitCenter)}</Code> },
+        { header: 'Company code', sortKey: 'companyCode', cell: (r) => <Code>{orDash(r.companyCode)}</Code> },
         { header: 'Business place', className: 'hidden md:table-cell', cell: (r) => <Code>{orDash(r.businessPlace)}</Code> },
         { header: 'Section', className: 'hidden md:table-cell', cell: (r) => <Code>{orDash(r.sectionCode)}</Code> },
         { header: 'Segment', className: 'hidden xl:table-cell', cell: (r) => <Code>{orDash(r.segCode)}</Code> },
@@ -284,22 +285,22 @@ const columnsFor = (type, lookups) => {
       return [code('glCode', 'GL code'), name('glName', 'GL account name'), sourceCol];
     case 'tax-codes':
       return [code('taxCode', 'Tax code'),
-        { header: 'Tax rate', align: 'right', cell: (r) => <span className="font-semibold tabular-nums text-slate-900">{fmtRate(r.taxPercentage)}</span> },
+        { header: 'Tax rate', sortKey: 'taxPercentage', align: 'right', cell: (r) => <span className="font-semibold tabular-nums text-slate-900">{fmtRate(r.taxPercentage)}</span> },
         sourceCol];
     case 'revenue-heads':
       return [code('revenueCode'), name('revenueHead', 'Revenue head'),
-        { header: 'Customer code', className: 'hidden md:table-cell', cell: (r) => <Code>{orDash(r.customerCode)}</Code> },
+        { header: 'Customer code', sortKey: 'customerCode', className: 'hidden md:table-cell', cell: (r) => <Code>{orDash(r.customerCode)}</Code> },
         { header: 'Item', wrap: true, className: 'min-w-[9rem]', cell: (r) => (r.item
           ? <div className="min-w-0"><CellStack primary={r.item.itemName} secondary={r.item.itemCode} mono />{r.item.status !== 'ACTIVE' && <div className="mt-0.5 text-caption text-amber-700">Item inactive</div>}</div>
           : <span className="text-helper text-slate-500">Not linked</span>) },
-        { header: 'Item revenue GL', cell: (r) => <RefCell map={lookups['gl-masters']} code={r.glCode} /> },
+        { header: 'Item revenue GL', sortKey: 'glCode', sortLabel: 'item revenue GL code', cell: (r) => <RefCell map={lookups['gl-masters']} code={r.glCode} /> },
         { header: 'Collection GLs', className: 'hidden md:table-cell', cell: (r) => (r.collectionGlMappings?.length
           ? <span className="whitespace-nowrap text-helper font-semibold text-emerald-700">{r.collectionGlMappings.length} mapped</span>
           : <span className="whitespace-nowrap text-helper text-slate-500">Not mapped</span>) },
         { header: 'Collection customers', className: 'hidden lg:table-cell', cell: (r) => (r.collectionCustomerMappings?.length
           ? <span className="whitespace-nowrap text-helper font-semibold text-emerald-700">{r.collectionCustomerMappings.length} mapped</span>
           : <span className="whitespace-nowrap text-helper text-slate-500">Not mapped</span>) },
-        { header: 'Tax code', cell: (r) => {
+        { header: 'Tax code', sortKey: 'taxCode', cell: (r) => {
           const rate = lookups['tax-codes']?.rates?.get(r.taxCode);
           return <span className="whitespace-nowrap"><Code strong>{orDash(r.taxCode)}</Code>{rate !== undefined && <span className="ml-1.5 text-slate-600">{fmtRate(rate)}</span>}</span>;
         } },
@@ -308,18 +309,18 @@ const columnsFor = (type, lookups) => {
       return [code('itemCode', 'Item code'), name('itemName', 'Item name')];
     case 'collection-modes':
       return [code('collectionCode', 'Collection code'), name('collectionName', 'Collection name'),
-        { header: 'GL account', wrap: true, className: 'hidden md:table-cell min-w-[9rem]', cell: (r) => <LinkedCell code={r.glCode} record={r.gl} nameKey="glName" missing="Not in GL Master" /> },
-        { header: 'Customer', wrap: true, className: 'hidden md:table-cell min-w-[9rem]', cell: (r) => <LinkedCell code={r.customerCode} record={r.customer} nameKey="customerName" missing="Not in Customer Master" /> }];
+        { header: 'GL account', sortKey: 'glCode', sortLabel: 'GL code', wrap: true, className: 'hidden md:table-cell min-w-[9rem]', cell: (r) => <LinkedCell code={r.glCode} record={r.gl} nameKey="glName" missing="Not in GL Master" /> },
+        { header: 'Customer', sortKey: 'customerCode', sortLabel: 'customer code', wrap: true, className: 'hidden md:table-cell min-w-[9rem]', cell: (r) => <LinkedCell code={r.customerCode} record={r.customer} nameKey="customerName" missing="Not in Customer Master" /> }];
     case 'customers':
       return [code('customerCode', 'Customer code'), name('customerName', 'Customer name'), sourceCol];
     case 'outlets':
       return [
-        { header: 'Outlet', wrap: true, className: `${FIRST} min-w-[11rem]`, cell: (r) => <CellStack primary={orDash(r.outletName)} secondary={r.wbs ? `${r.outletCode} · ${r.wbs}` : r.outletCode} mono /> },
-        { header: 'Location', wrap: true, className: 'min-w-[9rem]', cell: (r) => <RefCell map={lookups.locations} code={r.locationCode}>{r.provisionalLocation && <div className="mt-1"><ProvisionalBadge outlet={r} /></div>}</RefCell> },
-        { header: 'Brand', wrap: true, className: 'min-w-[8rem]', cell: (r) => <RefCell map={lookups.brands} code={r.brandCode} /> },
-        { header: 'Business area', wrap: true, className: 'min-w-[10rem]', cell: (r) => <RefCell map={lookups['business-areas']} code={r.businessAreaCode} /> },
-        { header: 'Customer', wrap: true, className: 'hidden md:table-cell min-w-[9rem]', cell: (r) => <LinkedCell code={r.customerCode} record={r.customer} nameKey="customerName" missing="Not in Customer Master" /> },
-        { header: 'Opening date', className: 'hidden lg:table-cell', cell: (r) => (r.openingDate ? fmtDate(r.openingDate) : <span className="text-slate-400">—</span>) },
+        { header: 'Outlet', sortKey: 'outletName', sortLabel: 'outlet name', wrap: true, className: `${FIRST} min-w-[11rem]`, cell: (r) => <CellStack primary={orDash(r.outletName)} secondary={r.wbs ? `${r.outletCode} · ${r.wbs}` : r.outletCode} mono /> },
+        { header: 'Location', sortKey: 'locationCode', sortLabel: 'location code', wrap: true, className: 'min-w-[9rem]', cell: (r) => <RefCell map={lookups.locations} code={r.locationCode}>{r.provisionalLocation && <div className="mt-1"><ProvisionalBadge outlet={r} /></div>}</RefCell> },
+        { header: 'Brand', sortKey: 'brandCode', sortLabel: 'brand code', wrap: true, className: 'min-w-[8rem]', cell: (r) => <RefCell map={lookups.brands} code={r.brandCode} /> },
+        { header: 'Business area', sortKey: 'businessAreaCode', sortLabel: 'business area code', wrap: true, className: 'min-w-[10rem]', cell: (r) => <RefCell map={lookups['business-areas']} code={r.businessAreaCode} /> },
+        { header: 'Customer', sortKey: 'customerCode', sortLabel: 'customer code', wrap: true, className: 'hidden md:table-cell min-w-[9rem]', cell: (r) => <LinkedCell code={r.customerCode} record={r.customer} nameKey="customerName" missing="Not in Customer Master" /> },
+        { header: 'Opening date', sortKey: 'openingDate', className: 'hidden lg:table-cell', cell: (r) => (r.openingDate ? fmtDate(r.openingDate) : <span className="text-slate-400">—</span>) },
       ];
     default:
       return [];
@@ -636,7 +637,7 @@ const MasterPage = ({ type = 'outlets' }) => {
   const columns = [
     ...columnsFor(type, lookups),
     // Tax codes have only short columns: the status column takes the spare width so code and rate stay together.
-    { header: 'Status', className: type === 'tax-codes' ? 'w-full' : '', cell: (r) => <StatusBadge status={r.status} /> },
+    { header: 'Status', sortKey: 'status', className: type === 'tax-codes' ? 'w-full' : '', cell: (r) => <StatusBadge status={r.status} /> },
     ...(canUpdate || canDelete
       ? [{
           header: <span className="sr-only">Actions</span>,
@@ -794,7 +795,10 @@ const MasterPage = ({ type = 'outlets' }) => {
       <PageHeader
         title={config.title}
         subtitle={config.subtitle}
-        actions={canCreate && <button type="button" className="btn-primary" onClick={handleOpenCreate}><Plus className="h-4 w-4" aria-hidden="true" /> {addLabel}</button>}
+        actions={<>
+          <ExportButton path={`/${type}`} filters={{ search: list.search, status: list.status, sort: list.sort }} fallbackName={`${config.title.replace(/\s+/g, '_')}.xlsx`} />
+          {canCreate && <button type="button" className="btn-primary" onClick={handleOpenCreate}><Plus className="h-4 w-4" aria-hidden="true" /> {addLabel}</button>}
+        </>}
       />
 
       <section className="card overflow-hidden" aria-label={config.title}>
@@ -805,6 +809,7 @@ const MasterPage = ({ type = 'outlets' }) => {
           searchHint={config.search.hint}
           status={list.status}
           onStatus={list.setStatus}
+          onClear={clearFilters}
           total={list.error ? undefined : list.pagination.total}
           loading={list.loading && list.records.length === 0}
         />
@@ -819,9 +824,11 @@ const MasterPage = ({ type = 'outlets' }) => {
           onRetry={list.reload}
           pagination={list.pagination}
           onPageChange={list.setPage}
+          sort={list.sort}
+          onSort={list.setSort}
           pageSizeOptions={MASTER_PAGE_SIZES}
           onPageSizeChange={list.setPageSize}
-          empty={<ListEmpty filtered={filtered} noun={config.noun} onClear={clearFilters} onCreate={canCreate ? handleOpenCreate : undefined} createLabel={addLabel} />}
+          empty={<ListEmpty filtered={filtered} search={list.search} noun={config.noun} onClear={clearFilters} onCreate={canCreate ? handleOpenCreate : undefined} createLabel={addLabel} />}
         />
       </section>
 

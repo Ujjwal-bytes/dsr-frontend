@@ -94,12 +94,12 @@ export const view = (accounts) => renderToStaticMarkup(<AdjustmentBoxFields fiel
 });
 
 // ---- Template Master checkboxes -----------------------------------------------------------------------------------------------------------------------------
-test('template: the 7 checkboxes, in the box order, each mapped to an existing switch or collection mode (no new setting)', () => {
+test('template: the 9 checkboxes, in the box order, each mapped to an existing switch or collection mode (no new setting)', () => {
   assert.deepEqual(TEMPLATE_ADJUSTMENT_SWITCHES.map((s) => [s.label, s.flag || s.code]), [
     ['Manual Excess / Short', 'showExcessShort'], ['Rounding Off', 'showRoundingOff'], ['Tips', 'showTips'], ['Discounts / Complimentary', 'showDiscounts'],
-    ['Advance', 'ADVANCE'], ['Advance Adjust', 'ADVANCE_ADJUST'], ['Credit Sale', 'CREDIT_SALE'],
+    ['Advance', 'ADVANCE'], ['Advance Adjust', 'ADVANCE_ADJUST'], ['Credit Sale', 'CREDIT_SALE'], ['Credit Sale Adjustment', 'CREDIT_SALE_ADJUST'], ['Other Adjustment', 'OTHER_ADJUSTMENT'],
   ]);
-  assert.deepEqual(ADJUSTMENT_MODE_CODES, ['ADVANCE', 'ADVANCE_ADJUST', 'CREDIT_SALE']);
+  assert.deepEqual(ADJUSTMENT_MODE_CODES, ['ADVANCE', 'ADVANCE_ADJUST', 'CREDIT_SALE', 'CREDIT_SALE_ADJUST', 'OTHER_ADJUSTMENT']);
   assert.ok(isAdjustmentMode('advance') && !isAdjustmentMode('CASH'));
   const sw = (label) => TEMPLATE_ADJUSTMENT_SWITCHES.find((s) => s.label === label);
   const master = [

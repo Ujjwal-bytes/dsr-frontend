@@ -1,5 +1,6 @@
 // Date-required lists: the DSR List, the Verification Queue and the sales reports load nothing until a date is chosen, show the date prompt,
 // never show rows of a previous date, and keep search / status / paging working alongside the date.
+import { viewAllTarget } from './bellNotifications.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -125,7 +126,7 @@ test('every dashboard card and the bell open a list that keeps their status and 
   const links = [
     ...makerTiles({}, can).map((t) => t.to),
     ...statusRows({}, can).map((t) => t.to),
-    '/outlet/dsr?status=SENT_BACK', '/outlet/dsr?status=SAVED', // Maker dashboard "View all" of each work group, maker bell
+    '/outlet/dsr?status=SENT_BACK', '/outlet/dsr?status=SAVED', // Maker dashboard "View all" of each work group
   ];
   for (const to of links.filter(Boolean)) {
     const [path, query = ''] = to.split('?');
@@ -134,8 +135,12 @@ test('every dashboard card and the bell open a list that keeps their status and 
     assert.ok(f.status, `${to} keeps a status`);
     assert.equal(hasDateSelection(f), false, `${to} opens the date prompt, not an all-dates list`);
   }
-  const header = read('components/Header.jsx');
-  assert.match(header, /const bellTarget = isChecker \? '\/checker\/verification' : '\/outlet\/dsr\?status=SENT_BACK';/);
+  // The header bell's "View all" keeps the status AND names the dates that hold every pending DSR of the group (the server sends that span),
+  // so the list opens on rows instead of the prompt.
+  for (const key of ['sentBack', 'saved']) {
+    const f = parseListQuery(q(viewAllTarget({ key, range: { from: '2026-10-01', to: '2026-12-08' } }, can).split('?')[1]));
+    assert.ok(f.status && hasDateSelection(f), `bell ${key}: status + date range`);
+  }
   for (const page of ['pages/outlet/DSRList.jsx', 'pages/checker/VerificationQueue.jsx']) {
     const s = read(page);
     assert.match(s, /<DatePrompt guide=\{guide\} status=\{[^}]+\} statusLabel=\{statusLabel\}/, `${page}: the prompt names the requested status`);

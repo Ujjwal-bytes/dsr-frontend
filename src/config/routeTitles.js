@@ -13,6 +13,7 @@ export const ROUTE_TITLES = {
   '/admin/users': [ADMIN, 'Users'],
   '/admin/roles': [ADMIN, 'Roles'],
   '/admin/audit': [ADMIN, 'Audit Log'],
+  '/admin/sap-postings': [ADMIN, 'SAP Postings'],
   '/admin/templates': [ADMIN, 'Templates'],
   '/admin/outlets': [ADMIN, 'Outlets'],
   '/admin/revenue-heads': [ADMIN, 'Revenue Heads'],

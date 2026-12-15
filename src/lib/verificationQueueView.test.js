@@ -15,7 +15,7 @@ test('the plain queue link (dashboards, header bell, sidebar, DSR List) opens th
 });
 
 test('tabs keep the status sets the queue offered before the redesign', () => {
-  assert.deepEqual(QUEUE_TABS.map((t) => t.status), ['SUBMITTED', 'SENT_BACK', 'POSTED', 'SUBMITTED,SENT_BACK,POSTED']);
+  assert.deepEqual(QUEUE_TABS.map((t) => t.status), ['SUBMITTED', 'LOCKED,PARTIALLY_POSTED', 'SENT_BACK', 'POSTED', 'SUBMITTED,LOCKED,PARTIALLY_POSTED,SENT_BACK,POSTED']);
 });
 
 test('unknown or SUBMITTED status values fall back to the review tab', () => {
@@ -70,4 +70,42 @@ test('own DSR: creator, last editor or submitter, populated or plain ids', () =>
   assert.equal(isOwnDsr({ createdBy: 'u2', updatedBy: 'u3' }, 'u1'), false);
   assert.equal(isOwnDsr(null, 'u1'), false);
   assert.equal(isOwnDsr({ createdBy: 'u1' }, ''), false);
+});
+
+test('SAP on: Lock, then Post Revenue / Post Collection; Unlock only while nothing is posted; the red box of a part SAP did not take; toasts', async () => {
+  const { sapPostingOn, sapPostError, postResultToast, partPostToast, checkerActions, partStatusText, partBlockers } = await import('./verificationQueueView.js');
+  assert.equal(sapPostingOn({ sapEnabled: true }), true);
+  assert.equal(sapPostingOn({ sapEnabled: false }), false, 'SAP off: Verify & Post as before');
+  assert.equal(sapPostingOn(null), false);
+
+  const lines = { R: true, C: true };
+  const view = (status, sapParts = null, extra = {}) => ({ record: { status }, sapEnabled: true, sapPartLines: lines, sapPartBlockers: { R: [], C: [] }, sapParts, ...extra });
+  const part = (status, posted) => ({ status, posted });
+  assert.deepEqual(checkerActions(view('SUBMITTED')), { lock: true, unlock: false, sendBack: true, verifyAndPost: false, parts: [] });
+  assert.deepEqual(checkerActions({ ...view('SUBMITTED'), sapEnabled: false }), { lock: false, unlock: false, sendBack: true, verifyAndPost: true, parts: [] }, 'SAP off');
+  assert.deepEqual(checkerActions(view('LOCKED', { R: part('NOT_SENT', false), C: part('FAILED', false) })), { lock: false, unlock: true, sendBack: false, verifyAndPost: false, parts: ['R', 'C'] });
+  assert.deepEqual(checkerActions(view('PARTIALLY_POSTED', { R: part('SENT', true), C: part('NOT_SENT', false) })), { lock: false, unlock: false, sendBack: false, verifyAndPost: false, parts: ['C'] }, 'a posted part: no button, no Unlock');
+  assert.deepEqual(checkerActions(view('LOCKED', { R: part('NEEDS_CHECK', true), C: part('NOT_SENT', false) })).unlock, false, 'NEEDS_CHECK counts as posted');
+  assert.deepEqual(checkerActions(view('LOCKED', { R: part('NOT_SENT', false) }, { sapPartLines: { R: true, C: false } })).parts, ['R'], 'a part without lines: no button');
+  assert.deepEqual(checkerActions(view('POSTED', { R: part('SENT', true), C: part('SENT', true) })).parts, []);
+  assert.deepEqual(partBlockers({ sapPartBlockers: { C: ['GL missing for UPI.'] } }, 'C'), ['GL missing for UPI.']);
+  assert.deepEqual(partBlockers(null, 'R'), []);
+  assert.equal(partStatusText({ status: 'SENT', docNumber: '0110000048' }), 'Posted · 0110000048');
+  assert.equal(partStatusText({ status: 'FAILED' }), 'Not posted (last try failed)');
+
+  const answer = (status, data) => ({ response: { status, data } });
+  assert.deepEqual(sapPostError(answer(422, { message: 'SAP refused the revenue part, so it was not posted: WBS element NF/WBS/01 does not exist', sap: { outcome: 'REFUSED', part: 'R', message: 'WBS element NF/WBS/01 does not exist' } })),
+    { outcome: 'REFUSED', part: 'R', message: 'WBS element NF/WBS/01 does not exist' }, 'SAP\'s own message, as it came');
+  assert.deepEqual(sapPostError(answer(503, { message: 'SAP is not reachable right now. Please try again later.', sap: { outcome: 'UNREACHABLE', part: 'C', message: 'SAP is not reachable right now. Please try again later.' } })),
+    { outcome: 'UNREACHABLE', part: 'C', message: 'SAP is not reachable right now. Please try again later.' });
+  assert.equal(sapPostError(answer(400, { message: 'Cannot post collection: GL missing', errors: ['GL missing'] })), null, 'the quick check is not a SAP answer');
+  assert.equal(sapPostError(answer(409, { message: 'This DSR is being posted to SAP right now.' })), null);
+  assert.equal(sapPostError(new Error('Network Error')), null);
+
+  assert.deepEqual(partPostToast({ data: { message: 'Revenue posted to SAP (document 1800000090).', data: { sapRevenueStatus: 'SENT' } } }, 'R'),
+    { tone: 'success', message: 'Revenue posted to SAP (document 1800000090).' });
+  assert.deepEqual(partPostToast({ data: { message: 'Collection was sent to SAP but no answer was received. Admin will verify in SAP.', data: { sapCollectionStatus: 'NEEDS_CHECK' } } }, 'C'),
+    { tone: 'warning', message: 'Collection was sent to SAP but no answer was received. Admin will verify in SAP.' });
+  assert.deepEqual(postResultToast({ data: { message: 'DSR posted successfully and locked for modification', data: { sapStatus: 'NOT_SENT' } } }),
+    { tone: 'success', message: 'DSR verified and posted.' }, 'SAP off: unchanged');
 });

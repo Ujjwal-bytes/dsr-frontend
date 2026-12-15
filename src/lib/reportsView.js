@@ -27,7 +27,7 @@ export const MULTI_FILTERS = ['outletId', 'businessAreaCode', 'revenueCode'];
 export const SHORTCUT_FILTERS = ['month', 'day'];
 
 // "All statuses incl. drafts" (financial tabs only) sends the four statuses explicitly, so the server does not apply its default.
-export const ALL_STATUSES = 'SAVED,SUBMITTED,SENT_BACK,POSTED';
+export const ALL_STATUSES = 'SAVED,SUBMITTED,LOCKED,PARTIALLY_POSTED,SENT_BACK,POSTED';
 
 // Reports that list nothing until a business date is chosen (client requirement): the sales reports. Missing DSRs keeps its own default window
 // (the last 30 days) and the three workflow reports are live backlogs of pending work, so a date stays optional there.

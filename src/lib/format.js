@@ -79,5 +79,5 @@ export const errMsg = (err, fallback = 'Something went wrong. Please try again.'
 };
 
 export const STATUS_LABELS = {
-  PENDING: 'Pending', SAVED: 'Saved', SUBMITTED: 'Submitted', SENT_BACK: 'Sent back', POSTED: 'Posted',
+  PENDING: 'Pending', SAVED: 'Saved', SUBMITTED: 'Submitted', LOCKED: 'Locked', PARTIALLY_POSTED: 'Partially posted', SENT_BACK: 'Sent back', POSTED: 'Posted', APPROVED: 'Approved',
 };

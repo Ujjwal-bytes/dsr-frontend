@@ -8,8 +8,9 @@ const SEARCH_FROM = 8; // a search box is offered once the list is longer than t
 // Checkbox multi-select dropdown for list / report FILTERS (never for form fields that hold one value). `value` and `onChange` use the
 // comma-separated string of lib/multiSelect, so it drops into the existing draft-filter state; '' = nothing selected = `allLabel`.
 // Ticking an option keeps the panel open. Keyboard: ↓ / Enter / Space open; ↑ ↓ Home End move; Enter or Space ticks; Esc or Tab closes.
-// The panel is rendered in a portal (fixed position), so cards with overflow-hidden never clip it.
-const MultiSelect = ({ id, label, allLabel, options = [], value, onChange, className = '', disabled = false }) => {
+// onEnter (optional): Enter on the closed control calls it instead of opening the panel (e.g. a report filter form applies its filters);
+// ↓ and Space still open it. The panel is rendered in a portal (fixed position), so cards with overflow-hidden never clip it.
+const MultiSelect = ({ id, label, allLabel, options = [], value, onChange, className = '', disabled = false, onEnter }) => {
   const uid = useId();
   const baseId = id || `ms-${uid.replace(/:/g, '')}`;
   const listId = `${baseId}-list`;
@@ -90,7 +91,7 @@ const MultiSelect = ({ id, label, allLabel, options = [], value, onChange, class
   };
 
   const onButtonKey = (e) => {
-    if (e.key === 'ArrowDown' && !open) { e.preventDefault(); show(); }
+    if (e.key === 'ArrowDown' && !open) { e.preventDefault(); show(); } else if (e.key === 'Enter' && !open && onEnter) { e.preventDefault(); onEnter(); }
   };
 
   const activeId = shown.length ? `${listId}-${Math.min(active, shown.length - 1)}` : undefined;

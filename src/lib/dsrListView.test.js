@@ -71,7 +71,7 @@ test('result range', () => {
 });
 
 test('status tabs are the real workflow statuses; page sizes stay within the server cap', () => {
-  assert.deepEqual(STATUS_TABS.map((t) => t.value), ['', 'SAVED', 'SUBMITTED', 'SENT_BACK', 'POSTED']);
+  assert.deepEqual(STATUS_TABS.map((t) => t.value), ['', 'SAVED', 'SUBMITTED', 'LOCKED', 'PARTIALLY_POSTED', 'SENT_BACK', 'POSTED']);
   assert.ok(PAGE_SIZES.every((n) => n <= 100));
 });
 

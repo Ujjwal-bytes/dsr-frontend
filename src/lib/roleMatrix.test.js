@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { groupModules, actionsOf, actionAbbr, actionName, moduleAccess, cellLabel, selectionDiff, moduleState, sortRoles, filterRolesByKind, effectivePermissions } from './roleMatrix.js';
+import { groupModules, actionsOf, actionAbbr, actionName, actionNameWithAbbr, abbrClashes, moduleAccess, cellLabel, selectionDiff, moduleState, sortRoles, filterRolesByKind, effectivePermissions } from './roleMatrix.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -165,12 +165,47 @@ test('rendered Role Master: the Admin row shows Item Master granted, and the gri
   assert.match(html, /aria-label="Outlet Maker · Item Master: no access"/, 'other roles are shown as stored');
   assert.match(html, /aria-label="Legacy mix · Item Master: no access"/);
   const g = grid(['ITEM_MASTER_STATUS_UPDATE', 'BRAND_DELETE']);
-  const headers = [...g.matchAll(/<th scope="col"[^>]*>([^<]+)<\/th>/g)].map((m) => m[1]);
-  assert.deepEqual(headers, ['Module', 'Read', 'Create', 'Update', 'Activate / Deactivate', 'Verify', 'Post']);
+  const headers = [...g.matchAll(/<th scope="col"[^>]*>(.*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]+>/g, '').trim());
+  assert.deepEqual(headers, ['Module', 'Read (R)', 'Create (C)', 'Update (U)', 'Activate / Deactivate (A)', 'Verify (V)', 'Post (P)']);
   assert.match(g, /title="ITEM_MASTER_STATUS_UPDATE · granted"/, 'the exact code stays visible');
   assert.match(g, /title="BRAND_DELETE · granted"/);
   assert.match(g, /Activate \/ Deactivate Item Master: granted/);
   assert.match(g, /Activate \/ Deactivate Brand: granted/);
   const total = all.reduce((n, m) => n + m.permissions.length, 0);
   assert.equal((g.match(/: (not )?granted<\/span>/g) || []).length, total, 'every permission still has exactly one cell');
+});
+
+// SAP holds Read and Retry: both started with R, so the SAP cell read "R R". Retry is "T" (reTry) everywhere the letters appear.
+const sap = mod('SAP', 'SAP', ['READ', 'RETRY']);
+
+test('Retry is shown as T: letter, legend wording and tooltip names', () => {
+  assert.equal(actionAbbr('RETRY'), 'T');
+  assert.equal(actionName('RETRY'), 'Retry');
+  assert.equal(actionNameWithAbbr('RETRY'), 'Retry (T)');
+  assert.deepEqual(actionsOf([...modules, sap]).map(actionAbbr), ['R', 'C', 'U', 'A', 'V', 'P', 'T']);
+  const a = moduleAccess(['SAP_READ'], sap);
+  assert.equal(cellLabel('Admin', sap, a, { letters: true }), 'Admin · SAP: Read (R) granted; Retry (T) not granted', 'visible tooltip carries the letters');
+  assert.equal(cellLabel('Admin', sap, a), 'Admin · SAP: Read granted; Retry not granted', 'the accessible label stays plain words');
+});
+
+test('no module cell shows the same letter twice, in the real server registry', () => {
+  const src = fs.readFileSync(path.join(here, '../../../backend/src/config/permissions.js'), 'utf8');
+  const crud = ['READ', 'CREATE', 'UPDATE', 'DELETE'];
+  const registry = [...src.matchAll(/\{ key: '([A-Z_]+)', label: '([^']+)', actions: (CRUD|\[[^\]]*\]) \}/g)]
+    .map(([, key, label, acts]) => mod(key, label, acts === 'CRUD' ? crud : [...acts.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1])));
+  assert.ok(registry.length >= 16 && registry.some((m) => m.key === 'SAP'), `registry parsed (${registry.length} modules)`);
+  assert.deepEqual(abbrClashes(registry), []);
+  assert.deepEqual(abbrClashes([mod('X', 'X', ['READ', 'REOPEN'])]), [{ module: 'X', letter: 'R', actions: ['READ', 'REOPEN'] }], 'a future clash is caught');
+  assert.deepEqual(abbrClashes([mod('Y', 'Y', ['DELETE', 'STATUS_UPDATE'])]), [], 'DELETE and STATUS_UPDATE share one column, not a clash');
+});
+
+test('rendered SAP cell, legend and detail grid use T for Retry', async () => {
+  const { matrix, grid } = await renderAll(ROLES, [...modules, sap]);
+  const html = matrix();
+  assert.match(html, /title="SAP: Read \(R\), Retry \(T\)"/, 'module header tooltip');
+  assert.match(html, /title="Admin · SAP: Read \(R\), Retry \(T\) granted"/, 'cell tooltip');
+  assert.match(html, /aria-label="Admin · SAP: Read, Retry granted"/);
+  const cell = html.split('aria-label="Admin · SAP:')[1].split('</td>')[0];
+  assert.deepEqual([...cell.matchAll(/>([A-Z])</g)].map((m) => m[1]), ['R', 'T'], 'the SAP cell reads R T, not R R');
+  assert.match(grid(['SAP_RETRY']), /Retry <span[^>]*>\(T\)<\/span>/, 'detail view header');
 });

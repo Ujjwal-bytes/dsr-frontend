@@ -16,6 +16,8 @@ export const CHIP = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-
 const STATUS_CHIP = {
   SAVED: 'border-slate-200 text-slate-500',
   SUBMITTED: 'border-slate-200 text-slate-700',
+  LOCKED: 'border-primary-200 text-primary-800',
+  PARTIALLY_POSTED: 'border-primary-300 bg-primary-50 text-primary-800',
   SENT_BACK: 'border-amber-200 bg-amber-50 text-amber-800',
   POSTED: 'border-primary-200 bg-primary-50 text-primary-800',
 };
@@ -25,7 +27,7 @@ export const StageChip = ({ tag }) => (tag ? (
 ) : null);
 
 // Distribution colours (bar segments and row markers). Drafts are hatched, as in the revenue chart's "no DSR" days.
-export const STATUS_FILL = { SAVED: 'hatch bg-slate-100', SUBMITTED: 'bg-primary-300', SENT_BACK: 'bg-amber-400', POSTED: 'bg-primary-700' };
+export const STATUS_FILL = { SAVED: 'hatch bg-slate-100', SUBMITTED: 'bg-primary-300', LOCKED: 'bg-primary-400', PARTIALLY_POSTED: 'bg-primary-500', SENT_BACK: 'bg-amber-400', POSTED: 'bg-primary-700' };
 
 export const Card = ({ id, title, subtitle, action, children, className = '' }) => (
   <section aria-labelledby={id} className={`card flex flex-col overflow-hidden ${className}`}>

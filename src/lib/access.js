@@ -31,10 +31,10 @@ export const accessibleOutletIds = (user) => {
   return assigned.length ? assigned : null;
 };
 
-// Who can add a supporting document to a DSR after it was submitted (SUBMITTED or POSTED, any time): with DSR_READ, a checker (DSR_VERIFY, which
+// Who can add a supporting document to a DSR after it was submitted (SUBMITTED, LOCKED, PARTIALLY_POSTED or POSTED, any time): with DSR_READ, a checker (DSR_VERIFY, which
 // Admin passes) who can see the outlet, or a maker whose outlets include it. The server checks the same (attachmentController addDocumentAfterSubmit).
 export const canAddDocuments = (user, record) => {
-  if (!['SUBMITTED', 'POSTED'].includes(record?.status) || !roleHasPermission(user, 'DSR_READ')) return false;
+  if (!['SUBMITTED', 'LOCKED', 'PARTIALLY_POSTED', 'POSTED'].includes(record?.status) || !roleHasPermission(user, 'DSR_READ')) return false;
   const outletId = String(record.outletId?._id || record.outletId);
   const visible = accessibleOutletIds(user);
   const asChecker = roleHasPermission(user, 'DSR_VERIFY') && (visible === null || visible.includes(outletId));

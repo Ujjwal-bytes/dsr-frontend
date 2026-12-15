@@ -20,6 +20,7 @@ export const ROLE_LABELS = {
   OUTLET_MAKER: 'Outlet Maker',
   CORPORATE_CHECKER: 'Corporate Checker',
   VIEWER: 'Viewer',
+  SYSTEM: 'System', // automatic actions (the SAP worker)
 };
 export const roleLabel = (code) => ROLE_LABELS[code] || titleCase(code) || '—';
 
@@ -40,6 +41,7 @@ export const ACTION_LABELS = {
   LOGIN: 'Login',
   REPORT_EXPORTED: 'Report Exported',
   AUDIT_EXPORTED: 'Audit Log Exported',
+  MASTER_EXPORTED: 'Master Exported',
   DSR_CREATED: 'DSR Created',
   DSR_UPDATED: 'DSR Updated',
   DSR_SUBMITTED: 'DSR Submitted',
@@ -48,24 +50,48 @@ export const ACTION_LABELS = {
   DSR_VERIFIED: 'DSR Verified',
   DSR_POSTED: 'DSR Posted',
   DSR_SELF_APPROVAL_DENIED: 'Own DSR Approval Refused',
+  DSR_LOCKED: 'DSR Locked',
+  DSR_UNLOCKED: 'DSR Unlocked',
+  SAP_REVENUE_POSTED: 'SAP Revenue Posted',
+  SAP_COLLECTION_POSTED: 'SAP Collection Posted',
+  SAP_REVENUE_FAILED: 'SAP Revenue Posting Failed',
+  SAP_COLLECTION_FAILED: 'SAP Collection Posting Failed',
+  SAP_REVENUE_NEEDS_CHECK: 'SAP Revenue Needs Check',
+  SAP_COLLECTION_NEEDS_CHECK: 'SAP Collection Needs Check',
+  NO_DSR_DECLARED: 'No DSR Declared',
+  NO_DSR_SUBMITTED: 'No DSR Submitted',
+  NO_DSR_SENT_BACK: 'No DSR Sent Back',
+  NO_DSR_APPROVED: 'No DSR Approved',
+  NO_DSR_DISCARDED: 'No DSR Discarded',
+  DSR_TOTALS_RECALCULATED: 'DSR Totals Recalculated',
   POSTED_ATTACHMENT_UPDATED: 'Posted Slip Updated',
   ATTACHMENT_ADDED_AFTER_SUBMIT: 'Document Added After Submit',
   ATTACHMENT_UPLOADED: 'Document Uploaded',
   ATTACHMENT_REPLACED: 'Document Replaced',
   ATTACHMENT_DELETED: 'Document Deleted',
+  DOCUMENT_DELETED: 'Document Deleted by Checker',
   MASTER_CREATED: 'Master Created',
   MASTER_UPDATED: 'Master Updated',
   MASTER_DEACTIVATED: 'Master Deactivated',
   MASTER_REACTIVATED: 'Master Reactivated',
   MASTER_DEACTIVATION_BLOCKED: 'Deactivation Refused',
   ROLE_PERMISSIONS_UPDATED: 'Role Permissions Updated',
+  SAP_SENT: 'Sent to SAP',
+  SAP_FAILED: 'SAP Posting Failed',
+  SAP_RETRIED: 'SAP Posting Retried',
+  SAP_NEEDS_CHECK: 'SAP Posting Needs Check',
+  SAP_MARKED_SENT: 'SAP Posting Marked as Sent',
+  SAP_PAUSED: 'SAP Sending Paused',
+  SAP_RESUMED: 'SAP Sending Resumed',
 };
 export const actionLabel = (code) => ACTION_LABELS[code] || titleCase(code) || '—';
 
 // Coarse tone for audit actions: green = completion, amber = send back, neutral otherwise.
 export const actionTone = (code = '') => {
-  if (code === 'DSR_POSTED' || code === 'DSR_VERIFIED') return 'success';
-  if (code === 'DSR_SENT_BACK' || code === 'DSR_SELF_APPROVAL_DENIED' || code === 'MASTER_DEACTIVATION_BLOCKED') return 'warning';
+  if (code === 'DSR_POSTED' || code === 'DSR_VERIFIED' || code === 'SAP_SENT' || code === 'NO_DSR_APPROVED' || code === 'SAP_REVENUE_POSTED' || code === 'SAP_COLLECTION_POSTED') return 'success';
+  if (code === 'SAP_FAILED' || code === 'SAP_PAUSED' || code === 'SAP_REVENUE_FAILED' || code === 'SAP_COLLECTION_FAILED') return 'danger';
+  if (code === 'SAP_NEEDS_CHECK' || code === 'SAP_REVENUE_NEEDS_CHECK' || code === 'SAP_COLLECTION_NEEDS_CHECK') return 'warning';
+  if (code === 'DSR_SENT_BACK' || code === 'NO_DSR_SENT_BACK' || code === 'DSR_SELF_APPROVAL_DENIED' || code === 'MASTER_DEACTIVATION_BLOCKED') return 'warning';
   if (code.endsWith('DEACTIVATED')) return 'danger';
   return 'neutral';
 };

@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import API from '../../lib/api';
 import { PageHeader, LoadingState, ErrorState, EmptyState } from '../../components/ui';
-import { StatusSegment, Field, Notice } from '../../components/MasterUI';
+import ExportButton from '../../components/ExportButton';
+import { ListToolbar, ListEmpty, StatusSegment, Field, Notice } from '../../components/MasterUI';
 import RoleMatrix, { MatrixLegend } from '../../components/RoleMatrix';
 import PermissionGrid from '../../components/PermissionGrid';
 import RolePermissionEditor from '../../components/RolePermissionEditor';
@@ -14,6 +15,7 @@ import { errMsg, fmtDateTime } from '../../lib/format';
 import { roleLabel } from '../../lib/labels';
 import { unknownCodes, registryCount } from '../../lib/rolePermissions';
 import { actionsOf, sortRoles, filterRolesByKind, effectivePermissions } from '../../lib/roleMatrix';
+import { searchQuery, hasActiveFilters } from '../../lib/listQuery';
 
 // Role Master: every role compared in one role × module matrix, a read-only detail view per role, and the permission editor.
 // An Admin can edit the permissions of every role except the Admin role itself (fixed: it always keeps full administrative access).
@@ -86,6 +88,10 @@ const RolesPage = () => {
   const [viewing, setViewing] = useState(null);
   const [editing, setEditing] = useState(null);
   const [kind, setKind] = useState('');
+  // Server-side search on role code, name and description (debounced). Roles are few and shown as one matrix, so the list is not paged.
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
   const [details, setDetails] = useState(null); // { role, roleName, description } while a custom role's name / description is edited
   const [detailsError, setDetailsError] = useState('');
   const [detailsBusy, setDetailsBusy] = useState(false);
@@ -107,6 +113,23 @@ const RolesPage = () => {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(searchQuery(search)), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+  const firstQuery = React.useRef(true);
+  useEffect(() => {
+    if (firstQuery.current) { firstQuery.current = false; return undefined; } // the first load already holds every role
+    let cancelled = false;
+    setSearching(true);
+    API.get('/roles', { params: query ? { search: query } : {} })
+      .then((res) => { if (!cancelled) setRoles(res.data.data); })
+      .catch((err) => { if (!cancelled) notify.error(errMsg(err, 'Searching roles failed')); })
+      .finally(() => { if (!cancelled) setSearching(false); });
+    return () => { cancelled = true; };
+  }, [query]);
+  const clearFilters = () => { setSearch(''); setKind(''); };
 
   const sorted = useMemo(() => sortRoles(roles, SYSTEM_ROLES), [roles]);
   const customCount = sorted.filter((r) => !isSystem(r)).length;
@@ -165,22 +188,33 @@ const RolesPage = () => {
       <PageHeader
         title="Role Master"
         subtitle="Manage roles and access permissions. The server enforces every permission on each request."
-        actions={canEdit && registry ? <button type="button" className="btn-primary" onClick={() => { setCreating(EMPTY_ROLE); setCreateError(''); }}><Plus className="h-4 w-4" aria-hidden="true" /> Add role</button> : null}
+        actions={<>
+          <ExportButton path="/roles" filters={{ search, kind: customCount ? kind : '' }} fallbackName="Roles.xlsx" />
+          {canEdit && registry && <button type="button" className="btn-primary" onClick={() => { setCreating(EMPTY_ROLE); setCreateError(''); }}><Plus className="h-4 w-4" aria-hidden="true" /> Add role</button>}
+        </>}
       />
       <section className="card overflow-hidden" aria-label="Role permissions">
         {loading ? (
           <LoadingState className="h-60" />
         ) : error ? (
           <ErrorState className="h-60" message={error} onRetry={load} />
-        ) : roles.length === 0 || !registry ? (
+        ) : !registry ? (
           <EmptyState className="h-60" title="No roles found" />
         ) : (
           <>
-            <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center">
+            <ListToolbar
+              search={search}
+              onSearch={setSearch}
+              placeholder="Search role code or name"
+              searchHint="Searches role code, role name and description"
+              onClear={clearFilters}
+              filtered={hasActiveFilters({ search, kind })}
+            >
               {customCount > 0 && (
                 <StatusSegment
                   value={kind}
                   onChange={setKind}
+                  label="Filter by role type"
                   options={[
                     { value: '', label: `All (${sorted.length})` },
                     { value: 'system', label: `System (${sorted.length - customCount})` },
@@ -189,22 +223,28 @@ const RolesPage = () => {
                 />
               )}
               <MatrixLegend actions={actionsOf(registry.modules)} />
-              <span className="text-helper text-slate-500 lg:ml-auto" aria-live="polite">{shown.length} {shown.length === 1 ? 'role' : 'roles'} · {total} permissions</span>
-            </div>
-            <RoleMatrix
-              roles={shown}
-              modules={registry.modules}
-              titleOf={titleOf}
-              total={total}
-              isSystem={isSystem}
-              isFixed={isFixed}
-              canEdit={canEdit}
-              onView={setViewing}
-              onEdit={setEditing}
-            />
-            <p className="border-t border-slate-100 px-4 py-3 text-caption text-slate-500 sm:px-5">
-              Select a role name for its full permission list. Hover a cell for its exact permissions.
-            </p>
+              <span className="text-helper text-slate-500 lg:ml-auto" aria-live="polite">{searching ? 'Searching…' : `${shown.length} ${shown.length === 1 ? 'role' : 'roles'} · ${total} permissions`}</span>
+            </ListToolbar>
+            {shown.length === 0 ? (
+              <ListEmpty filtered={hasActiveFilters({ search, kind })} search={search} noun="roles" onClear={clearFilters} />
+            ) : (
+              <>
+                <RoleMatrix
+                  roles={shown}
+                  modules={registry.modules}
+                  titleOf={titleOf}
+                  total={total}
+                  isSystem={isSystem}
+                  isFixed={isFixed}
+                  canEdit={canEdit}
+                  onView={setViewing}
+                  onEdit={setEditing}
+                />
+                <p className="border-t border-slate-100 px-4 py-3 text-caption text-slate-500 sm:px-5">
+                  Select a role name for its full permission list. Hover a cell for its exact permissions.
+                </p>
+              </>
+            )}
           </>
         )}
       </section>

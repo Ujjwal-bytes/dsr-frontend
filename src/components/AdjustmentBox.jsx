@@ -35,8 +35,12 @@ const NO_SPINNER = '[appearance:textfield] [&::-webkit-inner-spin-button]:appear
 // `onChange(f, text)` stores it (a collection code into `collections`, so Total Collection and the saved collections[] are as before). `errorOf(f)` is the
 // field's validation message; `notOffered(f)` is true for a saved collection mode that the template no longer offers. `accountOf(f)` is the account the
 // save will copy (Tips, Rounding Off; lib/adjustmentBox mappingAccount), shown under the field.
-// Below the inputs, the Total row follows what is typed, live.
-export const AdjustmentBoxFields = ({ fields, valueOf, onChange, errorOf = () => undefined, notOffered = () => false, accountOf = () => undefined }) => (
+// A field with `remark` (Other Adjustment) also has a text input under the amount: `remarkOf(f)` its text, `onRemarkChange(f, text)`, `remarkErrorOf(f)`.
+// A `signed` field takes a negative amount too. Below the inputs, the Total row follows what is typed, live.
+export const AdjustmentBoxFields = ({
+  fields, valueOf, onChange, errorOf = () => undefined, notOffered = () => false, accountOf = () => undefined,
+  remarkOf = () => '', onRemarkChange = () => {}, remarkErrorOf = () => undefined, readOnly = false,
+}) => (
   <>
     <ul className="grid gap-x-6 gap-y-4 md:grid-cols-2" data-testid="adjustment-box">
       {fields.map((f) => {
@@ -48,18 +52,42 @@ export const AdjustmentBoxFields = ({ fields, valueOf, onChange, errorOf = () =>
             <label className="label" htmlFor={inputId}>{f.label}</label>
             <AmountInput
               id={inputId}
-              signed={f.kind === 'manual'}
+              signed={f.kind === 'manual' || f.signed === true}
               value={valueOf(f) ?? ''}
               onChange={(v) => onChange(f, v)}
               invalid={Boolean(err)}
               describedBy={`${inputId}-help`}
-              className={`${f.kind === 'manual' ? '' : NO_SPINNER} ${err ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20' : ''}`}
+              className={`${f.kind === 'manual' || f.signed ? '' : NO_SPINNER} ${err ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20' : ''}`}
             />
             {err
               ? <p id={`${inputId}-help`} className="mt-1 text-helper font-medium text-rose-700">{err}</p>
               : <p id={`${inputId}-help`} className="mt-1 text-caption text-slate-500">
-                  {f.hint}{f.kind === 'manual' ? ' Up to 2 decimals; blank means 0.' : ''}
+                  {f.hint}{f.kind === 'manual' ? ' Up to 2 decimals; blank means 0.' : ''}{f.signed ? ' Up to 2 decimals; not 0.' : ''}
                 </p>}
+            {f.remark && (() => {
+              const remarkId = `${inputId}-remark`;
+              const remarkErr = remarkErrorOf(f);
+              return (
+                <div className="mt-2" data-field-remark={f.id}>
+                  <label className="label" htmlFor={remarkId}>{f.label} {f.remark.label.toLowerCase()}</label>
+                  <input
+                    id={remarkId}
+                    type="text"
+                    maxLength={f.remark.max}
+                    readOnly={readOnly}
+                    className={`input ${remarkErr ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20' : ''}`}
+                    value={remarkOf(f) ?? ''}
+                    onChange={(e) => onRemarkChange(f, e.target.value)}
+                    aria-invalid={Boolean(remarkErr)}
+                    aria-describedby={`${remarkId}-help`}
+                    placeholder="What is this adjustment for?"
+                  />
+                  {remarkErr
+                    ? <p id={`${remarkId}-help`} className="mt-1 text-helper font-medium text-rose-700">{remarkErr}</p>
+                    : <p id={`${remarkId}-help`} className="mt-1 text-caption text-slate-500">Required with an amount. Up to {f.remark.max} characters.</p>}
+                </div>
+              );
+            })()}
             {stale && <p className="mt-0.5 text-caption text-amber-700">No longer offered. Clear it to remove it from this DSR.</p>}
             <AccountTag info={accountOf(f)} prefix="Posts to: " />
           </li>
@@ -70,7 +98,8 @@ export const AdjustmentBoxFields = ({ fields, valueOf, onChange, errorOf = () =>
   </>
 );
 
-// The same box, read-only, on a saved DSR (DSR List "View", checker review). `fields` is lib/adjustmentBox boxOfRecord(record).
+// The same box, read-only, on a saved DSR (DSR List "View", checker review). `fields` is lib/adjustmentBox shownBoxFields(boxOfRecord(record)): only the
+// fields with an amount. No field: no section (so no Total row either).
 export const AdjustmentBoxView = ({ fields }) => {
   if (!fields || fields.length === 0) return null;
   return (
@@ -85,6 +114,7 @@ export const AdjustmentBoxView = ({ fields }) => {
               <dt className="min-w-0">
                 <span className="block">{f.label}</span>
                 <span className="block text-caption text-slate-500">{f.hint}</span>
+                {f.remark && f.remarkText && <span data-testid="adjustment-remark" className="block text-caption text-slate-700">{f.remark.label}: {f.remarkText}</span>}
                 <AccountTag info={f.accountInfo} prefix="Posts to: " />
               </dt>
               <dd className="shrink-0 tabular-nums">{num(f.value)}</dd>

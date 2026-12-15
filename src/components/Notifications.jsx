@@ -10,9 +10,12 @@ const TONES = {
 };
 
 // Toasts (success / error / warning) and a promise-based confirmation dialog. Replaces window.alert/confirm.
+// confirm({ input: { label, placeholder, maxLength, required } }) also asks for a text (e.g. a reason): it resolves with the trimmed text, or false on
+// Cancel; with `required` the confirm button stays disabled while the text is empty. Without `input` it resolves true / false as before.
 export const NotificationProvider = ({ children }) => {
   const [toasts, setToasts] = useState([]);
   const [dialog, setDialog] = useState(null);
+  const [inputText, setInputText] = useState('');
   const seq = useRef(0);
 
   const dismiss = useCallback((id) => setToasts((t) => t.filter((x) => x.id !== id)), []);
@@ -28,11 +31,11 @@ export const NotificationProvider = ({ children }) => {
     success: (m) => push('success', m),
     error: (m) => push('error', m),
     warning: (m) => push('warning', m),
-    confirm: (opts) => new Promise((resolve) => setDialog({ ...opts, resolve })),
+    confirm: (opts) => new Promise((resolve) => { setInputText(''); setDialog({ ...opts, resolve }); }),
   }), [push]);
 
   const close = (result) => {
-    dialog.resolve(result);
+    dialog.resolve(result && dialog.input ? inputText.trim() : result);
     setDialog(null);
   };
 
@@ -64,12 +67,22 @@ export const NotificationProvider = ({ children }) => {
                   {dialog.details.map((d) => <li key={d}>{d}</li>)}
                 </ul>
               )}
+              {dialog.input && (
+                <div className="mt-4">
+                  <label className="label" htmlFor="confirm-input">
+                    {dialog.input.label || 'Reason'}{dialog.input.required && <span className="text-rose-600" aria-hidden="true"> *</span>}
+                  </label>
+                  <textarea id="confirm-input" rows={3} className="input" value={inputText} maxLength={dialog.input.maxLength}
+                    placeholder={dialog.input.placeholder} onChange={(e) => setInputText(e.target.value)} autoFocus />
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2.5 border-t border-slate-100 bg-slate-50/70 px-7 py-4">
               {/* alertOnly: information that needs no decision (e.g. a blocked action) — a single Close button */}
               <button className={dialog.alertOnly ? 'btn-primary' : 'btn-secondary'} onClick={() => close(false)} autoFocus={dialog.alertOnly}>{dialog.cancelLabel || (dialog.alertOnly ? 'Close' : 'Cancel')}</button>
               {!dialog.alertOnly && (
-                <button className={dialog.danger ? 'btn-danger' : 'btn-primary'} onClick={() => close(true)} autoFocus>
+                <button className={dialog.danger ? 'btn-danger' : 'btn-primary'} onClick={() => close(true)} autoFocus={!dialog.input}
+                  disabled={Boolean(dialog.input?.required) && !inputText.trim()}>
                   {dialog.confirmLabel || 'Confirm'}
                 </button>
               )}

@@ -11,6 +11,8 @@ import { PageHeader, EmptyState } from '../../components/ui';
 import MultiSelect from '../../components/MultiSelect';
 import Modal from '../../components/Modal';
 import DsrView from '../../components/DsrView';
+import { NoDsrTag } from '../../components/NoDsrView';
+import { isNoDsr } from '../../lib/noDsr';
 import { usePagedList } from '../../lib/usePagedList';
 import { downloadAttachment } from '../../lib/download';
 import { num, fmtDate, errMsg } from '../../lib/format';
@@ -60,6 +62,7 @@ const StatusCell = ({ r }) => {
   const waiting = waitingText(r.workflow);
   return (
     <>
+      {isNoDsr(r) && <NoDsrTag className="mb-1" />}
       <StatusBadge status={r.status} />
       {waiting && <div className="mt-1 text-caption text-slate-500" title={waiting.title}>{waiting.text}</div>}
     </>
@@ -223,8 +226,14 @@ const DSRList = () => {
             {/* Phones and small tablets: the date and amount columns are hidden, so they are summarized here
                 (and on phones the status too, so the row's action stays on screen). */}
             <div className="mt-0.5 text-helper text-slate-500 xl:hidden">
-              <span className="md:hidden">{fmtDate(r.businessDate)} · </span>Gross {num(r.grossRevenue)}
+              <span className="md:hidden">{fmtDate(r.businessDate)}{isNoDsr(r) ? '' : ' · '}</span>{isNoDsr(r) ? '' : `Gross ${num(r.grossRevenue)}`}
             </div>
+            {/* A No DSR declaration: its reason (it has no amounts) */}
+            {isNoDsr(r) && r.finalRemarks && (
+              <div className="mt-1 line-clamp-2 whitespace-normal text-helper text-slate-700" title={r.finalRemarks}>
+                <span className="font-semibold">No DSR:</span> {reasonPreview(r.finalRemarks, 120)}
+              </div>
+            )}
             <div className="mt-1.5 sm:hidden"><StatusCell r={r} /></div>
             {/* Sent back: the checker's reason, so the correction is clear before the DSR is opened */}
             {r.status === 'SENT_BACK' && r.sendBackReason && (
@@ -261,13 +270,14 @@ const DSRList = () => {
       className: 'hidden 2xl:table-cell',
       cell: (r) => <span className="block max-w-[10rem] truncate" title={r.createdBy?.email}>{orDash(r.createdBy?.name)}</span>,
     },
-    { header: 'Gross Revenue', sortKey: 'grossRevenue', sortLabel: 'gross revenue', align: 'right', className: 'hidden xl:table-cell', cell: (r) => <span className="text-slate-900">{num(r.grossRevenue)}</span> },
-    { header: 'Total Collection', sortKey: 'totalCollection', sortLabel: 'total collection', align: 'right', className: 'hidden xl:table-cell', cell: (r) => num(r.totalCollection) },
+    { header: 'Gross Revenue', sortKey: 'grossRevenue', sortLabel: 'gross revenue', align: 'right', className: 'hidden xl:table-cell', cell: (r) => (isNoDsr(r) ? <span className="text-slate-400">—</span> : <span className="text-slate-900">{num(r.grossRevenue)}</span>) },
+    { header: 'Total Collection', sortKey: 'totalCollection', sortLabel: 'total collection', align: 'right', className: 'hidden xl:table-cell', cell: (r) => (isNoDsr(r) ? <span className="text-slate-400">—</span> : num(r.totalCollection)) },
     {
       header: 'Excess / Short',
       align: 'right',
       className: 'hidden xl:table-cell',
       cell: (r) => {
+        if (isNoDsr(r)) return <span className="text-slate-400">—</span>;
         const v = Number(r.excessShort) || 0;
         return (
           <span className={v < 0 ? 'font-medium text-rose-700' : v > 0 ? 'font-medium text-primary-700' : 'text-slate-400'}>
@@ -282,7 +292,12 @@ const DSRList = () => {
       align: 'right',
       cell: (r) => (
         <div className="flex items-center justify-end gap-1.5">
-          {canEdit(r) ? (
+          {isNoDsr(r) ? (
+            // A declaration is changed (resubmitted or discarded) on its own page, only after a send back.
+            canEdit(r)
+              ? <RowAction icon={Pencil} tone="primary" label="Correct" title="Correct the sent back No DSR declaration" labelFrom="2xl:inline" onClick={() => navigate(`/outlet/dsr/${r._id}/edit`)} />
+              : <RowAction icon={Eye} label="View" title="View No DSR declaration" onClick={() => open(r._id)} />
+          ) : canEdit(r) ? (
             <>
               <RowAction
                 icon={Pencil}
@@ -435,7 +450,7 @@ const DSRList = () => {
               aria-expanded={moreOpen}
               onClick={() => setMoreOpen((o) => !o)}
             >
-              {moreOpen ? 'Fewer filters' : `More filters${moreCount ? ` (${moreCount})` : ''}`}
+              {moreOpen ? 'Less filters' : `More filters${moreCount ? ` (${moreCount})` : ''}`}
             </button>
             <div className="ml-auto flex items-center gap-4 md:ml-0">
               <button type="button" className="text-helper font-semibold text-slate-600 hover:text-slate-900 disabled:cursor-not-allowed disabled:text-slate-300" disabled={!canReset} onClick={reset}>Reset</button>
@@ -471,12 +486,12 @@ const DSRList = () => {
       <Modal
         isOpen={Boolean(detail)}
         onClose={() => setDetail(null)}
-        title={detail ? `DSR · ${outletOf(detail.record).name} · ${fmtDate(detail.record.businessDate)}` : ''}
+        title={detail ? `${isNoDsr(detail.record) ? 'No DSR' : 'DSR'} · ${outletOf(detail.record).name} · ${fmtDate(detail.record.businessDate)}` : ''}
         maxWidth="max-w-4xl"
         footer={
           detail && canEdit(detail.record) ? (
             <Link className="btn-primary" to={`/outlet/dsr/${detail.record._id}/edit`}>
-              <Pencil className="h-4 w-4" aria-hidden="true" /> {detail.record.status === 'SENT_BACK' ? 'Correct DSR' : 'Edit draft'}
+              <Pencil className="h-4 w-4" aria-hidden="true" /> {isNoDsr(detail.record) ? 'Correct declaration' : detail.record.status === 'SENT_BACK' ? 'Correct DSR' : 'Edit draft'}
             </Link>
           ) : detail && detail.record.status === 'SUBMITTED' && canUseVerificationQueue(hasPermission) ? (
             <Link className="btn-primary" to={queueRecordLink(detail.record)}>
@@ -491,7 +506,9 @@ const DSRList = () => {
           <>
             <DsrView
               data={detail}
-              correctionHint={canEdit(detail.record) ? 'Correct the DSR, then resubmit it for verification.' : undefined}
+              correctionHint={!canEdit(detail.record) ? undefined : isNoDsr(detail.record)
+                ? 'Edit the reason and resubmit it, or discard the declaration and enter a DSR for this day instead.'
+                : 'Correct the DSR, then resubmit it for verification.'}
               onDownload={(a) => downloadAttachment(a).catch((e) => notify.error(errMsg(e, 'Download failed')))}
               onDocumentAdded={documentAdded}
             />

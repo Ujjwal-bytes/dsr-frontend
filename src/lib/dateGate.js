@@ -30,7 +30,7 @@ export const quickRanges = (today) => (/^\d{4}-\d{2}-\d{2}$/.test(today || '') ?
 ] : []);
 
 // The statuses whose backlog the server spans (GET /dsr/date-guide). Anything else (Posted, All) is chosen by date only.
-export const PENDING_STATUSES = ['SAVED', 'SENT_BACK', 'SUBMITTED'];
+export const PENDING_STATUSES = ['SAVED', 'SENT_BACK', 'SUBMITTED', 'LOCKED', 'PARTIALLY_POSTED'];
 export const isPendingStatus = (status) => {
   const list = String(status || '').split(',').filter(Boolean);
   return list.length > 0 && list.every((s) => PENDING_STATUSES.includes(s));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import {
-  entryIssues, submitChecklist, VARIATION_MIN, DOCUMENT_SLOTS, REVENUE_DOCUMENT_MISSING, FIELD_IDS,
+  entryIssues, nonNegativeProblem, submitChecklist, DOCUMENT_SLOTS, REVENUE_DOCUMENT_MISSING, FIELD_IDS,
   revenueDocumentCount, documentsOfSlot, collectionRows, isEntered, enteredKeys, visibleCollectionRows, initialCollectionView, SHORT_LIST_MAX,
 } from './dsrEntry.js';
 
@@ -45,14 +45,25 @@ test('a complete DSR has no issues for save or submit', () => {
   assert.deepStrictEqual(entryIssues({ ...ok, forSubmit: true }), []);
 });
 
+test('Credit Sale, Advance and Advance Adjust accept only zero or a positive amount; Manual Excess / Short may be negative', () => {
+  assert.deepStrictEqual(['', '0', '500', 12.5, undefined].map((v) => nonNegativeProblem(v, 'Credit Sale')), ['', '', '', '', '']);
+  assert.strictEqual(nonNegativeProblem('-1', 'Credit Sale'), 'Credit Sale cannot be negative: enter 0 or a positive amount');
+  const issues = entryIssues({
+    ...ok,
+    nonNegative: [{ key: 'col-CREDIT_SALE', label: 'Credit Sale', value: '-500' }, { key: 'col-ADVANCE', label: 'Advance', value: '300' }],
+    adjustments: [{ key: 'excessShortAmount', label: 'Manual Excess / Short', value: '-2' }],
+  });
+  assert.deepStrictEqual(issues, [{ key: 'col-CREDIT_SALE', message: 'Credit Sale cannot be negative: enter 0 or a positive amount.' }]);
+});
+
 test('save checks date, outlet, tax configuration and variation remarks (same messages as before)', () => {
   const issues = entryIssues({
-    businessDate: '', outletId: '', taxProblems: [{ message: 'Revenue Head [R1] has no Tax Code.' }], hasVariation: true, variationRemarks: 'short',
+    businessDate: '', outletId: '', taxProblems: [{ message: 'Revenue Head [R1] has no Tax Code.' }], hasVariation: true, variationRemarks: '   ',
   });
   assert.deepStrictEqual(issues.map((i) => i.key), ['businessDate', 'outlet', 'tax', 'variationRemarks']);
   assert.strictEqual(issues[0].message, 'Business Date is required.');
   assert.match(issues[2].message, /^Tax configuration is invalid: Revenue Head \[R1\] has no Tax Code\. Ask an administrator/);
-  assert.strictEqual(issues[3].message, `Variation Remarks are required and must be at least ${VARIATION_MIN} characters when Variation is Yes.`);
+  assert.strictEqual(issues[3].message, 'Variation Remarks are required when Variation is Yes.');
 });
 
 test('the Revenue Document and template-required fields are only demanded on submit', () => {
@@ -65,13 +76,15 @@ test('the Revenue Document and template-required fields are only demanded on sub
   ]);
 });
 
-test('variation remarks count trimmed characters', () => {
-  assert.strictEqual(entryIssues({ ...ok, hasVariation: true, variationRemarks: `  ${'x'.repeat(VARIATION_MIN)}  ` }).length, 0);
-  assert.strictEqual(entryIssues({ ...ok, hasVariation: true, variationRemarks: `  ${'x'.repeat(VARIATION_MIN - 1)}  ` }).length, 1);
+test('variation remarks: required when Variation is Yes, any length (no minimum, no maximum)', () => {
+  assert.strictEqual(entryIssues({ ...ok, hasVariation: true, variationRemarks: 'x' }).length, 0);
+  assert.strictEqual(entryIssues({ ...ok, hasVariation: true, variationRemarks: 'x'.repeat(5000) }).length, 0);
+  assert.strictEqual(entryIssues({ ...ok, hasVariation: true, variationRemarks: '   ' }).length, 1);
+  assert.strictEqual(entryIssues({ ...ok, hasVariation: false, variationRemarks: '' }).length, 0);
 });
 
 test('checklist mirrors the submit rules', () => {
-  const list = submitChecklist({ revenueDocuments: 0, hasVariation: true, variationRemarks: 'x', required: [{ key: 'finalRemarks', label: 'Final Remarks', value: 'ok' }] });
+  const list = submitChecklist({ revenueDocuments: 0, hasVariation: true, variationRemarks: ' ', required: [{ key: 'finalRemarks', label: 'Final Remarks', value: 'ok' }] });
   assert.deepStrictEqual(list.map((i) => [i.key, i.done]), [['revenueDocument', false], ['finalRemarks', true], ['variationRemarks', false]]);
   assert.deepStrictEqual(submitChecklist({ revenueDocuments: 2 }).map((i) => [i.label, i.done]), [['Revenue Document attached', true]]);
   assert.strictEqual(submitChecklist({ revenueDocuments: 1, taxProblems: [{}] }).at(-1).done, false);
@@ -150,7 +163,9 @@ test('DSR entry page: submit stays on the page in display mode; existing DSRs op
   assert.doesNotMatch(src, /can no longer be edited\.`\)/, 'a SUBMITTED / POSTED DSR loads (display mode) instead of an error');
   // display mode: every section locked, documents without add / replace / delete, no Save / Submit anywhere
   assert.match(src, /<fieldset disabled=\{locked\}/);
-  for (const id of ['sec-ident', 'sec-revenue', 'sec-collection', 'sec-adjustments', 'sec-remarks']) assert.match(src, new RegExp(`id="${id}"\\s+locked=\\{readOnly\\}`), id);
+  for (const id of ['sec-revenue', 'sec-collection', 'sec-adjustments', 'sec-remarks']) assert.match(src, new RegExp(`id="${id}"\\s+locked=\\{readOnly\\}`), id);
+  // the date section stays usable in display mode (its date field navigates); it has no other editable entry
+  assert.match(src, /id="sec-ident" title=/);
   assert.match(src, /const canAdd = !readOnly && /);
   assert.match(src, /const fixed = readOnly \|\| Boolean\(document\.addedAfterSubmit\);[\s\S]*\{!fixed && <>\s*<label/, 'Replace / Delete hidden in display mode (and on documents added after submit)');
   assert.match(src, /\{!readOnly && \(\s*<div className="card p-5">/, 'checklist and Save / Submit hidden (side panel)');
@@ -166,3 +181,38 @@ test('DSR entry page: submit stays on the page in display mode; existing DSRs op
   assert.doesNotMatch(fs.readFileSync(new URL('../App.jsx', import.meta.url), 'utf8'), /DSRRecordView|path="\/outlet\/dsr\/:id"/);
 });
 
+
+test('on an opened DSR the date field navigates to that day; it never changes the DSR\'s own date and future dates stay blocked', async () => {
+  const { dateNavigationTarget, DATE_PICK_HINT, initialBusinessDate } = await import('./dsrEntry.js');
+  const today = '2026-12-10';
+  // another past date (or today): the new form for that date, whose lookup opens that day's DSR or stays empty
+  assert.strictEqual(dateNavigationTarget('2026-12-05', '2026-12-07', today), '/outlet/dsr/new?date=2026-12-05');
+  assert.strictEqual(dateNavigationTarget('2025-01-31', '2026-12-07', today), '/outlet/dsr/new?date=2025-01-31', 'no earliest-date limit');
+  assert.strictEqual(dateNavigationTarget(today, '2026-12-07', today), `/outlet/dsr/new?date=${today}`);
+  // stay put: the same date, a future date, an invalid or cleared value, or no known today
+  for (const [picked, why] of [['2026-12-07', 'same date'], ['2026-12-11', 'future'], ['2026-02-30', 'not a date'], ['', 'cleared']]) {
+    assert.strictEqual(dateNavigationTarget(picked, '2026-12-07', today), null, why);
+  }
+  assert.strictEqual(dateNavigationTarget('2026-12-05', '2026-12-07', ''), null);
+  // the target is accepted by the new form as its starting date
+  assert.strictEqual(initialBusinessDate(dateNavigationTarget('2026-12-05', '2026-12-07', today).split('new')[1], today), '2026-12-05');
+  assert.strictEqual(DATE_PICK_HINT, "Pick a date to open that day's DSR.");
+
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../pages/outlet/DSREntry.jsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /disabled=\{editing\}/, 'the date field is no longer locked on an opened DSR');
+  assert.match(src, /onChange=\{\(e\) => \(editing \? goToDate\(e\.target\.value\) : setBusinessDate\(e\.target\.value\)\)\}/, 'an opened DSR navigates instead of changing its date');
+  assert.match(src, /max=\{today\}/, 'the picker still blocks future dates');
+  assert.match(src, /editing \? DATE_PICK_HINT/);
+  assert.doesNotMatch(src, /Fixed once the DSR is saved/);
+});
+
+test('the DSR entry form has no WBS field and never sends a WBS (the server copies it from the outlet)', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../pages/outlet/DSREntry.jsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /id="wbs"|htmlFor="wbs"|setWbs|WBS_MAX|WBS_HINT/, 'no WBS input on the form');
+  assert.doesNotMatch(src, /outletWbs:/, 'the save payload carries no outletWbs');
+  const lib = await import('./dsrEntry.js');
+  assert.strictEqual(lib.WBS_MAX, undefined);
+  assert.strictEqual(lib.WBS_HINT, undefined);
+});

@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Search, X, MoreHorizontal, Plus, AlertCircle, Info, AlertTriangle, SearchX, Database } from 'lucide-react';
 import { STATUS_SEGMENTS } from '../lib/masterView';
+import { hasActiveFilters, noResultsTitle } from '../lib/listQuery';
 import { EmptyState } from './ui';
 
 // Building blocks shared by every Master Data screen (Location … Outlet, Templates, Users), so they read as one application:
@@ -28,8 +29,10 @@ export const StatusSegment = ({ value, onChange, options = STATUS_SEGMENTS, labe
   </div>
 );
 
-// Search (debounced by the list hook, so typing never fires one request per key) + status + the record count.
-export const ListToolbar = ({ search, onSearch, placeholder = 'Search', searchHint, status, onStatus, total, loading, children }) => {
+// Search (applied as you type, debounced by the list hook so typing never fires one request per key) + status + the record count.
+// `onClear` adds a "Clear filters" action, shown only while a search or status is set (`filtered` overrides that check for lists with more filters).
+export const ListToolbar = ({ search, onSearch, placeholder = 'Search', searchHint, status, onStatus, total, loading, onClear, filtered, children }) => {
+  const anyFilter = filtered !== undefined ? filtered : hasActiveFilters({ search, status });
   const id = useId();
   return (
     <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:px-5" role="search">
@@ -56,6 +59,9 @@ export const ListToolbar = ({ search, onSearch, placeholder = 'Search', searchHi
       )}
       {onStatus && <StatusSegment value={status} onChange={onStatus} />}
       {children}
+      {onClear && anyFilter && (
+        <button type="button" className="btn-ghost text-helper" onClick={onClear}><X className="h-3.5 w-3.5" aria-hidden="true" /> Clear filters</button>
+      )}
       {total !== undefined && (
         <span className="text-helper text-slate-500 sm:ml-auto" aria-live="polite">
           {loading ? 'Loading…' : `${Number(total).toLocaleString('en-IN')} ${total === 1 ? 'record' : 'records'}`}
@@ -228,16 +234,16 @@ export const Notice = ({ tone = 'info', title, children, className = '' }) => {
   );
 };
 
-// Empty list: "nothing matches" offers to clear the search / status; "nothing yet" offers the create action when allowed.
-export const ListEmpty = ({ filtered, noun = 'records', onClear, onCreate, createLabel }) => (
+// Empty list: "nothing matches" ('No results for “term”') offers to clear the search / status; "nothing yet" offers the create action when allowed.
+export const ListEmpty = ({ filtered, search, noun = 'records', onClear, onCreate, createLabel }) => (
   <div className="flex flex-col items-center pb-10">
     <EmptyState
       className="pb-4"
       icon={filtered ? SearchX : Database}
-      title={filtered ? `No ${noun} match` : `No ${noun} yet`}
-      text={filtered ? 'Nothing matches the current search or status. Try a different term or clear the filters.' : `No ${noun} have been added.`}
+      title={filtered ? noResultsTitle(search) : `No ${noun} yet`}
+      text={filtered ? `No ${noun} match the current search or filters. Try a different term or clear the filters.` : `No ${noun} have been added.`}
     />
-    {filtered && onClear && <button type="button" className="btn-secondary" onClick={onClear}>Clear search and filters</button>}
+    {filtered && onClear && <button type="button" className="btn-secondary" onClick={onClear}>Clear filters</button>}
     {!filtered && onCreate && <button type="button" className="btn-primary" onClick={onCreate}><Plus className="h-4 w-4" aria-hidden="true" /> {createLabel}</button>}
   </div>
 );

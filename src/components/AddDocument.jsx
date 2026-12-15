@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useNotify } from './Notifications';
 import { errMsg } from '../lib/format';
 import { canAddDocuments } from '../lib/access';
-import { ATTACHMENT_ACCEPT, ATTACHMENT_FORMATS, SUPPORTING_DOCUMENT_TYPES, attachmentProblem, uploadEach, uploadPercent, progressLabel } from '../lib/attachments';
+import { ATTACHMENT_ACCEPT, ATTACHMENT_FORMATS, addableDocumentTypes, attachmentProblem, uploadEach, uploadPercent, progressLabel } from '../lib/attachments';
 
 // Adds supporting documents to a submitted or posted DSR (add-only). Renders nothing for users who may not. `onAdded(document)` gets each stored document.
 const AddDocument = ({ record, onAdded }) => {
@@ -61,7 +61,7 @@ const AddDocument = ({ record, onAdded }) => {
           <label className="label" htmlFor="late-doc-type">Document type</label>
           <select id="late-doc-type" className="select w-full sm:w-96" value={type} disabled={Boolean(progress)} onChange={(e) => setType(e.target.value)}>
             <option value="">Choose a type…</option>
-            {SUPPORTING_DOCUMENT_TYPES.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
+            {addableDocumentTypes(record.status).map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
           </select>
         </div>
         <label className={`btn-secondary relative cursor-pointer focus-within:ring-2 focus-within:ring-primary-500 focus-within:ring-offset-2 ${progress ? 'pointer-events-none opacity-50' : ''}`}>

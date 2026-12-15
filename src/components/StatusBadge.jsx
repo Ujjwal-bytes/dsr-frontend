@@ -7,8 +7,12 @@ const STYLES = {
   PENDING: 'bg-rose-50 text-rose-700',
   SAVED: 'bg-slate-100 text-slate-600',
   SUBMITTED: 'bg-white text-primary-800 ring-1 ring-inset ring-primary-300',
+  LOCKED: 'bg-primary-50 text-primary-800 ring-1 ring-inset ring-primary-300', // locked for posting to SAP (frozen)
+  PARTIALLY_POSTED: 'bg-primary-50 text-primary-800 ring-1 ring-inset ring-primary-500', // one part in SAP, still frozen
   SENT_BACK: 'bg-amber-50 text-amber-800',
   POSTED: 'bg-primary-100 text-primary-800',
+  APPROVED: 'bg-primary-100 text-primary-800', // a No DSR declaration, approved (final)
+  MISSING: 'bg-rose-50 text-rose-700', // Day-wise register: an outlet day with no DSR and no No DSR declaration
 
   // Master / user status
   ACTIVE: 'bg-primary-100 text-primary-800',
@@ -20,8 +24,8 @@ const STYLES = {
 };
 
 const DOT = {
-  PENDING: 'bg-rose-500', SAVED: 'bg-slate-400', SUBMITTED: 'bg-primary-500', SENT_BACK: 'bg-amber-500',
-  POSTED: 'bg-primary-600', ACTIVE: 'bg-primary-600', INACTIVE: 'bg-slate-400', STANDARD: 'bg-primary-500', CUSTOM: 'bg-slate-400',
+  PENDING: 'bg-rose-500', SAVED: 'bg-slate-400', SUBMITTED: 'bg-primary-500', LOCKED: 'bg-primary-500', PARTIALLY_POSTED: 'bg-primary-600', SENT_BACK: 'bg-amber-500',
+  POSTED: 'bg-primary-600', APPROVED: 'bg-primary-600', MISSING: 'bg-rose-500', ACTIVE: 'bg-primary-600', INACTIVE: 'bg-slate-400', STANDARD: 'bg-primary-500', CUSTOM: 'bg-slate-400',
 };
 
 const StatusBadge = ({ status }) => {

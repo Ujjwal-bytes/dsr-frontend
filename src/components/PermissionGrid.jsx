@@ -1,6 +1,6 @@
 import React from 'react';
 import { Check, Minus, Lock } from 'lucide-react';
-import { groupModules, actionsOf, actionName, actionColumn } from '../lib/roleMatrix';
+import { groupModules, actionsOf, actionName, actionAbbr, actionColumn } from '../lib/roleMatrix';
 
 // One role's permissions as a module × action grid, grouped like the Role Master matrix. Read-only (check / dash) or, in the
 // editor, one switch per permission plus a module checkbox (select / clear the module). Only the registry's own permissions
@@ -33,7 +33,11 @@ const PermissionGrid = ({ modules, selected, initial, editable = false, isLocked
         <thead>
           <tr className="bg-slate-50">
             <th scope="col" className="th sticky left-0 z-10 bg-slate-50 pl-4">Module</th>
-            {actions.map((a) => <th key={a} scope="col" className="th w-[13%] text-center">{actionName(a)}</th>)}
+            {actions.map((a) => (
+              <th key={a} scope="col" className="th w-[13%] text-center">
+                {actionName(a)} <span className="font-mono font-normal text-slate-400" title={`Shown as ${actionAbbr(a)} in the role matrix`}>({actionAbbr(a)})</span>
+              </th>
+            ))}
           </tr>
         </thead>
         {groups.map((g) => (

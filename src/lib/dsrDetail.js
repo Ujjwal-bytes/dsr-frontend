@@ -7,7 +7,12 @@ export const EVENT_LABELS = {
   RESUBMITTED: 'Resubmitted',
   SENT_BACK: 'Sent back',
   VERIFIED: 'Verified',
+  LOCKED: 'Locked for posting',
+  UNLOCKED: 'Unlocked',
+  REVENUE_POSTED: 'Revenue posted to SAP',
+  COLLECTION_POSTED: 'Collection posted to SAP',
   POSTED: 'Posted',
+  APPROVED: 'Approved', // a No DSR declaration
 };
 
 const idOf = (v) => String(v?._id || v || '');
@@ -18,7 +23,7 @@ const validAt = (d) => (d && !Number.isNaN(new Date(d).getTime()) ? d : null);
 export const dsrTimeline = (record) => {
   if (!record) return [];
   const people = new Map();
-  for (const k of ['createdBy', 'updatedBy', 'submittedBy', 'sentBackBy', 'verifiedBy', 'postedBy']) {
+  for (const k of ['createdBy', 'updatedBy', 'submittedBy', 'sentBackBy', 'verifiedBy', 'postedBy', 'approvedBy']) {
     const p = record[k];
     if (p && typeof p === 'object' && p.name) people.set(idOf(p), p.name);
   }
@@ -62,4 +67,15 @@ export const dsrAdjustments = (record = {}) => {
     { key: 'roundingOffAmount', flag: 'showRoundingOff', label: 'Rounding Off' },
   ].filter((a) => layout[a.flag] === true || Number(record?.[a.key] || 0) !== 0)
     .map((a) => ({ key: a.key, label: a.label, value: Number(record?.[a.key] || 0) }));
+};
+
+// Fiscal year of a DSR, April-March, named by its start year (as SAP returns it: 01 Dec 2026 -> 2026, 15 Feb 2027 -> 2026). SAP's own value once the DSR
+// was sent (sapFiscalYear); otherwise derived from the business date (stored as UTC midnight of the business day, so its UTC parts are the day's). '' when
+// there is no valid date.
+export const fiscalYearOf = (record = {}) => {
+  const sap = String(record?.sapFiscalYear || '').trim();
+  if (sap) return sap;
+  const d = new Date(record?.businessDate);
+  if (!record?.businessDate || Number.isNaN(d.getTime())) return '';
+  return String(d.getUTCMonth() >= 3 ? d.getUTCFullYear() : d.getUTCFullYear() - 1);
 };

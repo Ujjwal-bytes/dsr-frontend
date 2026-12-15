@@ -18,6 +18,8 @@ export const STATUS_TABS = [
   { value: '', label: 'All' },
   { value: 'SAVED', label: 'Saved' },
   { value: 'SUBMITTED', label: 'Submitted' },
+  { value: 'LOCKED', label: 'Locked' },
+  { value: 'PARTIALLY_POSTED', label: 'Partially posted' },
   { value: 'SENT_BACK', label: 'Sent back' },
   { value: 'POSTED', label: 'Posted' },
 ];

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { canAddDocuments } from './access.js';
-import { SUPPORTING_DOCUMENT_TYPES, DOCUMENT_CATEGORIES, documentTypeLabel } from './attachments.js';
+import { SUPPORTING_DOCUMENT_TYPES, DOCUMENT_CATEGORIES, documentTypeLabel, addableDocumentTypes } from './attachments.js';
 import { fmtDateTimeIndia } from './format.js';
 import { bundle, fwd } from './appRender.testutil.js';
 
@@ -42,7 +42,10 @@ test('only the supporting types are offered, never the Revenue Document', () => 
   assert.deepEqual(SUPPORTING_DOCUMENT_TYPES.map((t) => t.type), DOCUMENT_CATEGORIES.map((c) => c.type).filter((t) => t !== 'REVENUE_DOCUMENT'));
   assert.equal(documentTypeLabel('CREDIT_CARD_SLIP'), 'Credit Card Slip');
   const src = read('../components/AddDocument.jsx');
-  assert.match(src, /SUPPORTING_DOCUMENT_TYPES\.map\(\(t\) => <option/);
+  assert.match(src, /addableDocumentTypes\(record\.status\)\.map\(\(t\) => <option/);
+  // SUBMITTED: every supporting type; POSTED: only the two slips
+  assert.deepEqual(addableDocumentTypes('SUBMITTED').map((t) => t.type), ['COLLECTION_SLIP', 'CREDIT_CARD_SLIP', 'OTHER']);
+  assert.deepEqual(addableDocumentTypes('POSTED').map((t) => t.type), ['COLLECTION_SLIP', 'CREDIT_CARD_SLIP']);
   assert.match(src, /API\.post\(`\/dsr\/\$\{record\._id\}\/attachments`/);
   assert.doesNotMatch(src, /REVENUE_DOCUMENT|API\.put|API\.delete/);
 });

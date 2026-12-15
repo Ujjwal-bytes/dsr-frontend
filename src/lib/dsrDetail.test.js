@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { dsrTimeline, excessShort } from './dsrDetail.js';
+import { dsrTimeline, excessShort, fiscalYearOf } from './dsrDetail.js';
 
 const maker = { _id: 'm1', name: 'Maker One' };
 const checker = { _id: 'c1', name: 'Checker One' };
@@ -41,4 +41,18 @@ test('excess / short is spelled out, never colour only', () => {
   assert.deepStrictEqual(excessShort(-80.5), { v: -80.5, word: 'Short', tone: 'short' });
   assert.deepStrictEqual(excessShort(0), { v: 0, word: 'Balanced', tone: 'balanced' });
   assert.strictEqual(excessShort(undefined).word, 'Balanced');
+});
+
+test('fiscal year: SAP\'s value once sent, else April-March from the business date, named by its start year', () => {
+  const at = (iso) => fiscalYearOf({ businessDate: `${iso}T00:00:00.000Z` });
+  assert.equal(at('2026-12-01'), '2026');
+  assert.equal(at('2027-02-15'), '2026');
+  assert.equal(at('2027-03-31'), '2026');
+  assert.equal(at('2027-04-01'), '2027');
+  assert.equal(at('2026-01-01'), '2025');
+  assert.equal(fiscalYearOf({ businessDate: '2027-02-15T00:00:00.000Z', sapStatus: 'SENT', sapFiscalYear: '2026' }), '2026', 'SAP\'s own value wins');
+  assert.equal(fiscalYearOf({ businessDate: '2026-12-01T00:00:00.000Z', sapFiscalYear: '2027' }), '2027');
+  assert.equal(fiscalYearOf({}), '');
+  assert.equal(fiscalYearOf({ businessDate: 'not a date' }), '');
+  assert.equal(fiscalYearOf(null), '');
 });

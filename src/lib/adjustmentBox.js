@@ -1,5 +1,5 @@
 // The "Excess / Short & Adjustments" box (pure, unit-tested): which of its fields a DSR shows and with which value. Which fields and codes exist comes from
-// config/adjustmentBox.js. Nothing here changes a total or what is sent: the entry form still keeps the three collection modes in `collections`.
+// config/adjustmentBox.js. The entry form still keeps the three collection modes in `collections`, but none of the box is in Total Collection.
 import { ADJUSTMENT_BOX } from '../config/adjustmentBox.js';
 import { signedAmountProblem } from './customerMaster.js';
 
@@ -15,6 +15,10 @@ const amount = (v) => {
 // The collection codes that belong in the box (and so never in the Collection grid).
 export const boxCollectionCodes = (config = ADJUSTMENT_BOX) => config.fields.filter((f) => f.kind === 'collection').map((f) => f.code);
 const inBox = (key, config) => boxCollectionCodes(config).includes(String(key).toUpperCase());
+// Total Collection (entry form preview; the server computes the same): the sum of the collection modes OUTSIDE the box. `keys` are the DSR's collection
+// codes, `valueOf(key)` the amount (a number). No box field is ever added.
+export const countedCollectionTotal = (keys = [], valueOf = () => 0, config = ADJUSTMENT_BOX) =>
+  keys.filter((k) => !inBox(k, config)).reduce((s, k) => s + valueOf(k), 0);
 
 // Collection rows of the grid: every row except the box's codes (matched by code, never by label).
 export const gridCollectionRows = (rows = [], config = ADJUSTMENT_BOX) => rows.filter((r) => !inBox(r.key, config));
@@ -39,7 +43,7 @@ export const boxHint = (fields = []) => {
   const others = fields.some((f) => f.kind !== 'collection');
   const list = modes.length > 1 ? `${modes.slice(0, -1).join(', ')} and ${modes.at(-1)}` : modes[0];
   return [
-    modes.length ? `${list} ${modes.length > 1 ? 'count' : 'counts'} in Total Collection.` : '',
+    modes.length ? `${list} ${modes.length > 1 ? 'are' : 'is'} not added to Total Collection.` : '',
     others ? `${modes.length ? 'The other amounts are' : 'These amounts are'} recorded for reference and are not part of any total.` : '',
   ].filter(Boolean).join(' ');
 };
@@ -70,12 +74,23 @@ export const missingAccounts = (fields = [], accounts) => fields.filter((f) => m
 export const boxOfRecord = (record, config = ADJUSTMENT_BOX) => {
   const layout = record?.templateSnapshot?.layout || {};
   const collectionAmounts = Object.fromEntries((record?.collections || []).map((c) => [c.modeKey, c.amount]));
+  const collectionRemarks = Object.fromEntries((record?.collections || []).map((c) => [c.modeKey, c.remark || '']));
   const saved = { ...collectionAmounts };
   for (const f of config.fields) if (f.kind !== 'collection') saved[f.id] = record?.[f.id];
   const collectionCodes = [...(layout.collectionModes || []).map((m) => m.key), ...Object.keys(collectionAmounts)];
   return visibleBoxFields({ layout, collectionCodes, saved, keepSavedReference: true }, config)
-    .map((f) => ({ ...f, value: amount(f.kind === 'collection' ? saved[f.code] : saved[f.id]), ...(f.account ? { accountInfo: recordAccount(record, f) } : {}) }));
+    .map((f) => ({
+      ...f,
+      value: amount(f.kind === 'collection' ? saved[f.code] : saved[f.id]),
+      ...(f.account ? { accountInfo: recordAccount(record, f) } : {}),
+      ...(f.remark ? { remarkText: collectionRemarks[f.code] || '' } : {}),
+    }));
 };
+
+// Read-only views list only the box fields with an amount, as the Collection section lists only the modes entered: a blank or 0 field is left out
+// (boxOfRecord already turns blank into 0). With none left the section is not shown at all. Display only: no value or total changes. The entry form
+// still shows every visible field.
+export const shownBoxFields = (fields = []) => fields.filter((f) => Number(f.value) !== 0 && Number.isFinite(Number(f.value)));
 
 // The one "Total" row at the bottom of the box (display only: no total, stored value, report or export uses it; not added to Total Collection).
 // `fields` are the box's visible fields, `valueOf(f)` their value: the typed text on the entry form, the saved number in a read-only view
@@ -85,8 +100,34 @@ export const boxOfRecord = (record, config = ADJUSTMENT_BOX) => {
 const invalidAmount = (v, f) => {
   if (typeof v === 'number') return !Number.isFinite(v);
   if (signedAmountProblem(v, f.label)) return true;
-  return f.kind !== 'manual' && Number(v) < 0;
+  return f.kind !== 'manual' && !f.signed && Number(v) < 0;
 };
+
+const blank = (v) => v === undefined || v === null || String(v).trim() === '';
+// A signed collection field (Other Adjustment): + or -, at most 2 decimals, and never 0 once something is typed (blank = not entered). '' when fine.
+// Other collection fields keep the "0 or positive" rule (lib/dsrEntry nonNegativeProblem).
+export const signedCollectionProblem = (f, value) => {
+  if (!f?.signed || blank(value)) return '';
+  const format = signedAmountProblem(value, f.label);
+  if (format) return format;
+  return Number(value) === 0 ? `${f.label} cannot be 0: enter the amount (+ or -), or leave it blank` : '';
+};
+// The remark of a field that takes one (Other Adjustment): required as soon as an amount is typed, at most `max` characters. '' when fine.
+export const remarkProblem = (f, value, remark) => {
+  if (!f?.remark || blank(value)) return '';
+  const text = String(remark ?? '').trim();
+  if (!text) return `${f.label}: a remark is required with the amount (at most ${f.remark.max} characters)`;
+  return text.length > f.remark.max ? `${f.label}: the remark can have at most ${f.remark.max} characters` : '';
+};
+// Every problem of the box's signed / remark fields, as entryIssues items ({ key, message }): `valueOf(f)` the typed amount, `remarkOf(f)` the typed remark.
+export const boxFieldIssues = (fields = [], valueOf = () => '', remarkOf = () => '') => fields.flatMap((f) => {
+  const out = [];
+  const amountProblem = signedCollectionProblem(f, valueOf(f));
+  if (amountProblem) out.push({ key: `col-${f.code}`, message: `${amountProblem}.` });
+  const remark = remarkProblem(f, valueOf(f), remarkOf(f));
+  if (remark) out.push({ key: `col-${f.code}-remark`, message: `${remark}.` });
+  return out;
+});
 export const boxTotal = (fields = [], valueOf = (f) => f.value) => {
   if (fields.length === 0) return undefined;
   const values = fields.map((f) => valueOf(f));

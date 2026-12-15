@@ -1,21 +1,22 @@
 import React from 'react';
-import { Paperclip, MessageSquareWarning } from 'lucide-react';
+import { Paperclip, MessageSquareWarning, Trash2 } from 'lucide-react';
 import StatusBadge from './StatusBadge';
 import DownloadButton from './DownloadButton';
 import DocumentMeta from './DocumentMeta';
 import AddDocument from './AddDocument';
 import { num, fmtDate, fmtDateTime } from '../lib/format';
 import { dsrOutlet } from '../lib/labels';
-import { dsrTimeline, excessShort } from '../lib/dsrDetail';
-import { groupDocuments } from '../lib/attachments';
+import { dsrTimeline, excessShort, fiscalYearOf } from '../lib/dsrDetail';
+import { groupDocuments, checkerDeletableIds } from '../lib/attachments';
 import { revenueDocumentReferences, collectionNumberOf } from '../lib/dsrEntry';
 import ProvisionalBadge from './ProvisionalBadge';
 import { AdjustmentBoxView } from './AdjustmentBox';
-import { ADJUSTMENT_BOX } from '../config/adjustmentBox';
-import { boxOfRecord, gridCollectionRows } from '../lib/adjustmentBox';
+import { boxOfRecord, shownBoxFields, gridCollectionRows } from '../lib/adjustmentBox';
+import NoDsrView from './NoDsrView';
+import { isNoDsr } from '../lib/noDsr';
 
-const Meta = ({ label, children }) => (
-  <div className="min-w-0">
+const Meta = ({ label, children, className = '' }) => (
+  <div className={`min-w-0 ${className}`}>
     <dt className="text-helper text-slate-500">{label}</dt>
     <dd className="mt-0.5 break-words text-table font-medium text-slate-900">{children || '—'}</dd>
   </div>
@@ -50,9 +51,12 @@ export const ExcessShortValue = ({ value, className = '' }) => {
 // (documents, remarks) and finally the history. Revenue Document and Collection Number are always rendered, whatever the status.
 // `correctionHint` (maker only) tells the reader what to do with a sent-back DSR. `onDocumentAdded(document)` offers "Add document" on a submitted or
 // posted DSR to the users who may add one.
-const DsrView = ({ data, onDownload, onDocumentAdded, correctionHint }) => {
+// `onDeleteDocument(document)` (checker): shows a delete icon on the documents the server allows (data.documentsDeletable; never the last Revenue Document).
+const DsrView = ({ data, onDownload, onDocumentAdded, onDeleteDocument, correctionHint }) => {
+  // A No DSR declaration has no figures, lines or documents: its own view.
+  if (isNoDsr(data.record)) return <NoDsrView data={data} correctionHint={correctionHint} />;
   const { record, details = [], attachments = [], taxColumns = [] } = data;
-  const snap = record.templateSnapshot;
+  const deletable = onDeleteDocument ? checkerDeletableIds(data.documentsDeletable, attachments) : new Set();
   const hasItems = details.some((d) => d.itemCode);
   const outlet = dsrOutlet(record) || {};
   const outletCode = [outlet.outletCode, outlet.wbs].filter(Boolean).join(' · ');
@@ -61,9 +65,11 @@ const DsrView = ({ data, onDownload, onDocumentAdded, correctionHint }) => {
   const revenueRefs = revenueDocumentReferences(record);
   const collectionNo = collectionNumberOf(record);
   const collections = record.collections || [];
-  // Advance, Advance Adjust and Credit Sale are listed in the Excess / Short & Adjustments box, not again under Collection; Total collection still counts them.
+  // Advance, Advance Adjust, Credit Sale, Credit Sale Adjustment and Other Adjustment are listed in the Excess / Short & Adjustments box, not again under Collection; Total collection does not count them
+  // (rule of 2026-12-11: no box field is in Total Collection).
   const gridCollections = gridCollectionRows(collections.map((c) => ({ ...c, key: c.modeKey })));
-  const box = boxOfRecord(record);
+  // Only the adjustment fields with an amount (blank / 0 are not listed); none at all hides the box and its Total row.
+  const box = shownBoxFields(boxOfRecord(record));
   const timeline = dsrTimeline(record);
   const cols = hasItems ? 6 : 5;
 
@@ -102,7 +108,8 @@ const DsrView = ({ data, onDownload, onDocumentAdded, correctionHint }) => {
             <dd className="text-caption text-slate-500">Collection minus gross revenue</dd>
           </div>
         </dl>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-slate-200 bg-slate-50/60 px-4 py-3 md:grid-cols-4">
+        {/* 9 fields: 3 x 3 from md up, 2 columns on phones (the last one full width): no empty cells. SAP status is on the Admin SAP Postings page, not here. */}
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-slate-200 bg-slate-50/60 px-4 py-3 md:grid-cols-3">
           <Meta label="Status"><StatusBadge status={record.status} /></Meta>
           <Meta label="Business date">{fmtDate(record.businessDate)}</Meta>
           <Meta label="Outlet">
@@ -115,15 +122,16 @@ const DsrView = ({ data, onDownload, onDocumentAdded, correctionHint }) => {
               </span>
             )}
           </Meta>
-          {/* The WBS saved on this DSR (the Outlet Maker may have changed it from the outlet's own WBS shown above). */}
+          {/* The WBS of this DSR: copied from the outlet when the DSR was created (read-only; it is what SAP receives). */}
           <Meta label="WBS">{record.outletWbs}</Meta>
           <Meta label="Business area">{record.businessAreaCode}</Meta>
           <Meta label={revenueRefs.length > 1 ? 'Revenue document refs' : 'Revenue document ref'}>
             {revenueRefs.length > 0 && revenueRefs.map((ref) => <span key={ref} className="block select-all">{ref}</span>)}
           </Meta>
           <Meta label="Collection number">{collectionNo && <span className="select-all">{collectionNo}</span>}</Meta>
-          <Meta label="Template">{snap ? `${snap.templateName || snap.templateCode} · v${snap.version}` : 'Legacy template (not recorded)'}</Meta>
-          <Meta label="Entered by">{record.createdBy?.name}</Meta>
+          <Meta label="Fiscal year"><span data-testid="dsr-fiscal-year">{fiscalYearOf(record)}</span></Meta>
+          {/* the 9th field spans both columns on phones (2 columns), so no empty cell is left */}
+          <Meta label="Entered by" className="col-span-2 md:col-span-1">{record.createdBy?.name}</Meta>
         </dl>
       </div>
 
@@ -137,7 +145,7 @@ const DsrView = ({ data, onDownload, onDocumentAdded, correctionHint }) => {
                 {hasItems && <th className="th">Item</th>}
                 <th className="th">GL</th>
                 <th className="th">Tax</th>
-                <th className="th text-right">Amount</th>
+                <th className="th text-right">Net amount</th>
                 <th className="th text-right">Tax amount</th>
               </tr>
             </thead>
@@ -162,9 +170,20 @@ const DsrView = ({ data, onDownload, onDocumentAdded, correctionHint }) => {
             {details.length > 0 && (
               <tfoot className="border-t border-slate-200 bg-slate-50/70 font-semibold text-slate-900">
                 <tr>
-                  <td className="td text-slate-900" colSpan={cols - 2}>Net revenue · tax</td>
-                  <td className="td text-right tabular-nums text-slate-900">{num(record.netRevenue)}</td>
-                  <td className="td text-right tabular-nums text-slate-900">{num(record.totalTax)}</td>
+                  <td className="td align-top text-slate-900" colSpan={cols - 2}>Total</td>
+                  <td className="td text-right tabular-nums text-slate-900">
+                    <span className="block">{num(record.netRevenue)}</span>
+                    <span className="block text-caption font-normal text-slate-500">Net revenue</span>
+                  </td>
+                  <td className="td text-right tabular-nums text-slate-900">
+                    <span className="block">{num(record.totalTax)}</span>
+                    <span className="block text-caption font-normal text-slate-500">Total tax</span>
+                  </td>
+                </tr>
+                {/* Same figure as the Gross revenue card at the top */}
+                <tr className="border-t border-slate-200">
+                  <td className="td text-slate-900" colSpan={cols - 1}>Gross revenue (net + tax)</td>
+                  <td className="td text-right tabular-nums text-slate-900" data-testid="revenue-gross-total">{num(record.grossRevenue)}</td>
                 </tr>
               </tfoot>
             )}
@@ -187,14 +206,11 @@ const DsrView = ({ data, onDownload, onDocumentAdded, correctionHint }) => {
             {collections.length === 0 && <div className="px-4 py-2 text-table text-slate-500">No collection entered.</div>}
             {gridCollections.map((c) => <Row key={c.modeKey} label={c.modeLabel} value={c.amount} />)}
             <Row label="Total collection" value={record.totalCollection} strong />
-            {box.some((f) => f.kind === 'collection') && (
-              <div className="px-4 py-2 text-caption text-slate-500">Includes {box.filter((f) => f.kind === 'collection').map((f) => f.label).join(', ')} from {ADJUSTMENT_BOX.title}.</div>
-            )}
           </div>
         </section>
       </div>
 
-      {/* Manual Excess / Short, Rounding Off, Tips, Discounts / Complimentary, Advance, Advance Adjust, Credit Sale: one box, in that order */}
+      {/* Manual Excess / Short, Rounding Off, Tips, Discounts / Complimentary, Advance, Advance Adjust, Credit Sale, Credit Sale Adjustment, Other Adjustment (with its remark): one box, in that order */}
       <AdjustmentBoxView fields={box} />
 
       <section>
@@ -229,6 +245,11 @@ const DsrView = ({ data, onDownload, onDocumentAdded, correctionHint }) => {
                       </span>
                       <span className="flex shrink-0 items-center gap-2">
                         <DownloadButton name={a.originalName} onDownload={() => onDownload(a)} />
+                        {deletable.has(String(a._id)) && (
+                          <button type="button" className="btn-icon btn-touch text-rose-600" aria-label={`Delete ${a.originalName}`} title="Delete document" onClick={() => onDeleteDocument(a)}>
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </span>
                     </li>
                   ))}

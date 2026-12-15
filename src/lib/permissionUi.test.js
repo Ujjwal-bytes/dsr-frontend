@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { roleHasPermission, canUseVerificationQueue } from './access.js';
 import { appRenderer, DENIED } from './appRender.testutil.js';
+import { bellKind, itemTarget, viewAllTarget } from './bellNotifications.js';
 
 const require = createRequire(import.meta.url);
 const { ALL_PERMISSIONS, ADMIN_ONLY_PERMISSIONS } = require('../../../backend/src/config/permissions.js');
@@ -32,6 +33,7 @@ const ROUTES = [
   ['/admin/templates', (u) => adminArea(u) && has(u, 'TEMPLATE_READ')],
   ...MASTERS.map(([to, p]) => [to, (u) => adminArea(u) && has(u, `${p}_READ`)]),
   ['/admin/roles', (u) => u.roleCode === 'ADMIN'],
+  ['/admin/sap-postings', (u) => has(u, 'SAP_READ')], // Admin only (SAP_READ is an admin-only permission)
   ['/admin/audit', (u) => has(u, 'AUDIT_READ')], // Admin through its bypass; any other role only if it was given AUDIT_READ
 ];
 const ruleFor = (href) => {
@@ -40,6 +42,14 @@ const ruleFor = (href) => {
   if (exact) return exact[1];
   if (/^\/outlet\/dsr\/[^/]+\/edit$/.test(p)) return ROUTES[2][1];
   return null; // not a guarded page (e.g. /login)
+};
+
+const BELL_ITEM = { id: 'x1', outletId: 'o1', outletCode: 'O001', businessDate: '2026-10-01', status: 'SENT_BACK', sapStatus: 'FAILED' };
+const BELL_RANGE = { from: '2026-10-01', to: '2026-10-07' };
+const BELL_GROUPS = {
+  maker: ['sentBack', 'saved', 'missing'].map((key) => ({ key, range: BELL_RANGE })),
+  checker: [{ key: 'submitted', range: BELL_RANGE }],
+  admin: ['sapPaused', 'sapFailed', 'sapNeedsCheck'].map((key) => ({ key, range: null })),
 };
 
 const LOOKUPS = ['OUTLET_READ', 'REVENUE_HEAD_READ', 'TAX_CODE_READ', 'TEMPLATE_READ'];
@@ -88,10 +98,15 @@ test('every link shown to a user opens a page that user may use (sidebar, header
       const r = ruleFor(href);
       if (r && !r(u)) wrong.add(`${u.name} on ${to}: link ${href}`);
     }
-    const bell = /aria-label="\d+ (submitted DSRs in the verification queue|DSRs sent back for correction)"/.exec(html);
-    if (bell) {
-      const target = bell[1].startsWith('submitted') ? '/checker/verification' : '/outlet/dsr';
-      if (!ruleFor(target)(u)) wrong.add(`${u.name} on ${to}: bell -> ${target}`);
+    // The bell: shown exactly when bellKind says so, and every item / "View all" of that kind's groups opens a page the user may use.
+    const kind = bellKind(u, (p) => has(u, p));
+    if (/data-testid="notification-bell"/.test(html) !== Boolean(kind)) wrong.add(`${u.name} on ${to}: bell ${kind ? 'missing' : 'shown'}`);
+    for (const g of BELL_GROUPS[kind] || []) {
+      const targets = [itemTarget(g.key, BELL_ITEM, (p) => has(u, p)), { to: viewAllTarget(g, (p) => has(u, p)) }];
+      for (const t of targets) {
+        const r = t && t.to ? ruleFor(t.to) : null;
+        if (r && !r(u)) wrong.add(`${u.name}: bell ${g.key} -> ${t.to}`);
+      }
     }
   }
   assert.deepEqual([...wrong], []);
@@ -136,8 +151,10 @@ test('Verification Queue: open to DSR_READ with DSR_VERIFY and / or DSR_POST; ne
     assert.match(pages.get(`${name}|/checker/verification`), DENIED, name);
     assert.doesNotMatch(pages.get(`${name}|/dashboard`), /href="\/checker\/verification"/, `${name}: no link`);
   }
-  // the checker dashboard and the bell lead to the queue for a DSR_POST reviewer too
-  assert.match(pages.get('READ_POST|/dashboard'), /submitted DSRs in the verification queue/);
+  // the checker dashboard leads to the queue for a DSR_POST reviewer too, and the reviewer gets the checker bell
+  assert.match(pages.get('READ_POST|/dashboard'), /href="\/checker\/verification"/);
+  assert.match(pages.get('READ_POST|/dashboard'), /data-testid="notification-bell"/);
+  assert.equal(bellKind(by('READ_POST'), (p) => has(by('READ_POST'), p)), 'checker');
   // the shared rule, directly
   const rule = (perms) => canUseVerificationQueue((p) => perms.includes(p));
   assert.deepEqual([rule(['DSR_READ', 'DSR_POST']), rule(['DSR_READ', 'DSR_VERIFY']), rule(['DSR_POST']), rule(['DSR_VERIFY']), rule(['DSR_READ'])], [true, true, false, false, false]);
@@ -159,7 +176,7 @@ test('DSR Entry: a role without DSR_READ returns to the dashboard; Submit is off
   const src = fs.readFileSync(new URL('../pages/outlet/DSREntry.jsx', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /navigate\('\/outlet\/dsr'\)|to="\/outlet\/dsr"/, 'no fixed link to the DSR List');
   // post-submit and post-save (only for a role that cannot open the saved DSR again), cancel and load-error links
-  assert.equal((src.match(/exitLink\(canList/g) || []).length, 4, 'post-submit, post-save, cancel and load-error links');
+  assert.equal((src.match(/exitLink\(canList/g) || []).length, 5, 'post-submit, post-save, cancel, load-error and No DSR declaration links');
   assert.match(src, /const canList = hasPermission\('DSR_READ'\)/);
   assert.match(src, /const canSubmit = hasPermission\('DSR_UPDATE'\)/);
   assert.match(src, /\{canSubmit && \(\s*<button[^>]*onClick=\{\(\) => handleSave\(true\)\}/);

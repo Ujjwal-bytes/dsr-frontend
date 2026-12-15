@@ -3,9 +3,12 @@ import { Plus, Trash2, Store, Settings } from 'lucide-react';
 import API from '../../lib/api';
 import { useNotify } from '../../components/Notifications';
 import StatusBadge from '../../components/StatusBadge';
-import { PageHeader, LoadingState, ErrorState } from '../../components/ui';
-import { RowActions, FormSection, Field, Notice, ListEmpty, CellStack, ACTIONS_COL } from '../../components/MasterUI';
-import { shortList } from '../../lib/masterView';
+import { PageHeader } from '../../components/ui';
+import ExportButton from '../../components/ExportButton';
+import DataTable from '../../components/DataTable';
+import { ListToolbar, RowActions, FormSection, Field, Notice, ListEmpty, CellStack, ACTIONS_COL } from '../../components/MasterUI';
+import { shortList, emptyKind, MASTER_PAGE_SIZES } from '../../lib/masterView';
+import { usePagedList } from '../../lib/usePagedList';
 import { useAuth } from '../../context/AuthContext';
 import Modal from '../../components/Modal';
 import { errMsg } from '../../lib/format';
@@ -54,7 +57,9 @@ const TemplateManager = () => {
   const canUpdate = hasPermission('TEMPLATE_UPDATE');
   const canReadOutlets = hasPermission('OUTLET_READ');
   const [loadError, setLoadError] = useState('');
-  const [templates, setTemplates] = useState([]);
+  // The table: server-side search (template code / name, or an outlet: finds the template it uses), status filter, sort and paging.
+  const list = usePagedList('/templates', { limit: MASTER_PAGE_SIZES[0] });
+  const [templates, setTemplates] = useState([]); // every template by name, for the Copy from and Assign to outlet choices
   const [outlets, setOutlets] = useState([]);
   const [heads, setHeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -74,12 +79,12 @@ const TemplateManager = () => {
       // Outlets fill the "Assigned outlets" column (when the role may read them); revenue heads are only needed by the editor, so a
       // read-only user is never refused the template list because of a lookup it does not use.
       const [t, o, h, c] = await Promise.all([
-        API.get('/templates'),
+        API.get('/templates', { params: { limit: 100, sort: 'templateName' } }),
         canReadOutlets ? API.get('/outlets', { params: { limit: 200 } }) : null,
         canCreate || canUpdate ? API.get('/revenue-heads', { params: { limit: 200, status: 'ACTIVE' } }) : null,
         canCreate || canUpdate ? API.get('/collection-modes/options') : null,
       ]);
-      setTemplates(t.data.data);
+      setTemplates(t.data.data.records);
       setOutlets(o ? o.data.data.records : []);
       setHeads(h ? h.data.data.records : []);
       setModeOptions(c ? c.data.data.records : []);
@@ -175,6 +180,7 @@ const TemplateManager = () => {
       notify.success(editing._id ? 'Template saved.' : 'Template created.');
       setEditing(null);
       load();
+      list.reload();
     } catch (err) {
       setFormError(errMsg(err, 'Saving the template failed'));
     } finally {
@@ -191,6 +197,7 @@ const TemplateManager = () => {
       notify.success('Template assigned. New DSRs for this outlet will use it.');
       setAssign(null);
       load();
+      list.reload();
     } catch (err) {
       notify.error(errMsg(err, 'Assignment failed'));
     } finally {
@@ -203,82 +210,94 @@ const TemplateManager = () => {
   const outletName = (o) => o.outletName || o.outletCode;
   const outletKey = (o) => (o.wbs ? `${o.outletCode} · ${o.wbs}` : o.outletCode);
 
+  const filtered = emptyKind({ search: list.search, status: list.status }) === 'filtered';
+  const clearFilters = () => { list.setSearch(''); list.setStatus(''); };
+  const columns = [
+    {
+      header: 'Template', sortKey: 'templateName', sortLabel: 'template name', wrap: true, className: 'min-w-[13rem] pl-4 sm:pl-5',
+      cell: (t) => (
+        <div className="flex items-start gap-2">
+          <CellStack primary={t.templateName} secondary={t.templateCode} mono />
+          {t.isDefault && <span className="badge shrink-0 bg-primary-50 text-primary-800 ring-1 ring-inset ring-primary-200">Default</span>}
+        </div>
+      ),
+    },
+    { header: 'Version', sortKey: 'version', cell: (t) => <span className="tabular-nums">v{t.version}</span> },
+    {
+      header: 'Layout',
+      cell: (t) => {
+        const heads = t.layout?.revenueHeads?.length || 0;
+        const modes = t.layout?.collectionModes?.length || 0;
+        return (
+          <>
+            <div className="text-slate-800">{heads} revenue {heads === 1 ? 'head' : 'heads'}</div>
+            <div className="mt-0.5 flex items-center gap-2 text-caption text-slate-500">
+              {modes} collection {modes === 1 ? 'mode' : 'modes'}
+              {(!heads || !modes) && <span className="badge bg-amber-50 text-amber-800" title="DSRs cannot be entered until heads and modes are configured">Incomplete</span>}
+            </div>
+          </>
+        );
+      },
+    },
+    {
+      header: 'Assigned outlets', wrap: true, className: 'min-w-[12rem] max-w-[22rem]',
+      cell: (t) => {
+        const assigned = outletsOn(t);
+        if (!canReadOutlets) return <span className="text-slate-400" title="Your role cannot view outlets">—</span>;
+        return assigned.length
+          ? <div title={assigned.map(outletKey).join(', ')}><CellStack primary={shortList(assigned.map(outletName), 2)} secondary={`${assigned.length} ${assigned.length === 1 ? 'outlet' : 'outlets'}`} /></div>
+          : <span className="text-slate-500">{t.isDefault ? 'All outlets without a template' : 'Not assigned'}</span>;
+      },
+    },
+    { header: 'Status', sortKey: 'status', cell: (t) => <StatusBadge status={t.status} /> },
+    ...(canUpdate ? [{
+      header: <span className="sr-only">Actions</span>,
+      className: ACTIONS_COL,
+      cell: (t) => <RowActions label={t.templateName} primary={{ label: 'Configure', icon: Settings, onClick: () => openEdit(t), ariaLabel: `Configure template ${t.templateCode}` }} />,
+    }] : []),
+  ];
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="Template Master"
         subtitle="A template defines an outlet’s DSR layout. Each DSR keeps the version it was created with, so editing a template never changes past DSRs."
         actions={<>
+          <ExportButton path="/templates" filters={{ search: list.search, status: list.status, sort: list.sort }} fallbackName="Templates.xlsx" />
           {canUpdate && <button type="button" className="btn-secondary" onClick={() => setAssign({ outletId: '', templateId: '' })}><Store className="h-4 w-4" aria-hidden="true" /> Assign to outlet</button>}
           {canCreate && <button type="button" className="btn-primary" onClick={openCreate}><Plus className="h-4 w-4" aria-hidden="true" /> Add template</button>}
         </>}
       />
 
       <section className="card overflow-hidden" aria-label="Templates">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5">
-          <h2 className="text-body font-semibold text-slate-900">DSR templates</h2>
-          {!loading && !loadError && <span className="text-helper text-slate-500">{templates.length} {templates.length === 1 ? 'template' : 'templates'}</span>}
-        </div>
-        <div className="relative overflow-x-auto">
-          {loadError ? (
-            <ErrorState message={loadError} onRetry={load} />
-          ) : loading ? (
-            <LoadingState className="h-60" />
-          ) : templates.length === 0 ? (
-            <ListEmpty noun="templates" onCreate={canCreate ? openCreate : undefined} createLabel="Add template" />
-          ) : (
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="bg-slate-50">
-                  <th scope="col" className="th pl-4 sm:pl-5">Template</th>
-                  <th scope="col" className="th">Version</th>
-                  <th scope="col" className="th">Layout</th>
-                  <th scope="col" className="th">Assigned outlets</th>
-                  <th scope="col" className="th">Status</th>
-                  {canUpdate && <th scope="col" className={`th ${ACTIONS_COL}`}><span className="sr-only">Actions</span></th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100/80">
-                {templates.map((t) => {
-                  const heads = t.layout?.revenueHeads?.length || 0;
-                  const modes = t.layout?.collectionModes?.length || 0;
-                  const assigned = outletsOn(t);
-                  return (
-                    <tr key={t._id} className="transition-colors hover:bg-primary-50/50">
-                      <td className="td min-w-[13rem] pl-4 sm:pl-5">
-                        <div className="flex items-start gap-2">
-                          <CellStack primary={t.templateName} secondary={t.templateCode} mono />
-                          {t.isDefault && <span className="badge shrink-0 bg-primary-50 text-primary-800 ring-1 ring-inset ring-primary-200">Default</span>}
-                        </div>
-                      </td>
-                      <td className="td whitespace-nowrap tabular-nums">v{t.version}</td>
-                      <td className="td whitespace-nowrap">
-                        <div className="text-slate-800">{heads} revenue {heads === 1 ? 'head' : 'heads'}</div>
-                        <div className="mt-0.5 flex items-center gap-2 text-caption text-slate-500">
-                          {modes} collection {modes === 1 ? 'mode' : 'modes'}
-                          {(!heads || !modes) && <span className="badge bg-amber-50 text-amber-800" title="DSRs cannot be entered until heads and modes are configured">Incomplete</span>}
-                        </div>
-                      </td>
-                      <td className="td min-w-[12rem] max-w-[22rem]" title={assigned.map(outletKey).join(', ') || undefined}>
-                        {!canReadOutlets
-                          ? <span className="text-slate-400" title="Your role cannot view outlets">—</span>
-                          : assigned.length
-                          ? <CellStack primary={shortList(assigned.map(outletName), 2)} secondary={`${assigned.length} ${assigned.length === 1 ? 'outlet' : 'outlets'}`} />
-                          : <span className="text-slate-500">{t.isDefault ? 'All outlets without a template' : 'Not assigned'}</span>}
-                      </td>
-                      <td className="td"><StatusBadge status={t.status} /></td>
-                      {canUpdate && (
-                        <td className={`td ${ACTIONS_COL}`}>
-                          <RowActions label={t.templateName} primary={{ label: 'Configure', icon: Settings, onClick: () => openEdit(t), ariaLabel: `Configure template ${t.templateCode}` }} />
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <ListToolbar
+          search={list.search}
+          onSearch={list.setSearch}
+          placeholder="Search template or outlet"
+          searchHint="Searches template code and name, and outlet code, name and WBS (an outlet finds the template it uses)"
+          status={list.status}
+          onStatus={list.setStatus}
+          onClear={clearFilters}
+          total={list.error ? undefined : list.pagination.total}
+          loading={list.loading && list.records.length === 0}
+        />
+        <DataTable
+          className=""
+          scrollClassName="min-h-[16rem] md:max-h-[calc(100vh-17rem)]"
+          columns={columns}
+          data={list.records}
+          loading={list.loading || (loading && !loadError)}
+          keepRowsWhileLoading
+          error={list.error || loadError}
+          onRetry={() => { load(); list.reload(); }}
+          pagination={list.pagination}
+          onPageChange={list.setPage}
+          sort={list.sort}
+          onSort={list.setSort}
+          pageSizeOptions={MASTER_PAGE_SIZES}
+          onPageSizeChange={list.setPageSize}
+          empty={<ListEmpty filtered={filtered} search={list.search} noun="templates" onClear={clearFilters} onCreate={canCreate ? openCreate : undefined} createLabel="Add template" />}
+        />
       </section>
 
       <Modal
@@ -409,7 +428,7 @@ const TemplateManager = () => {
 
           <FormSection
             title={`Collection modes · ${modeOptions.length > 0 ? form.layout.collectionModes.filter((m) => !isAdjustmentMode(m.key)).length : form.layout.collectionModes.length}`}
-            description={modeOptions.length > 0 ? 'Advance, Advance Adjust and Credit Sale are switched on or off under Excess / Short & Adjustments below.' : undefined}
+            description={modeOptions.length > 0 ? 'Advance, Advance Adjust, Credit Sale, Credit Sale Adjustment and Other Adjustment are switched on or off under Excess / Short & Adjustments below.' : undefined}
             columns={1}
           >
             {(modeOptions.length > 0 ? form.layout.collectionModes.filter((m) => !isAdjustmentMode(m.key)) : form.layout.collectionModes).length === 0 && <p className="text-helper text-slate-500">No collection modes yet. Add each payment mode the outlet settles with, or copy an existing template above.</p>}
@@ -453,7 +472,7 @@ const TemplateManager = () => {
 
           <FormSection
             title="Excess / Short & Adjustments"
-            description="Tick the fields the DSR's Excess / Short & Adjustments box shows for outlets on this template. Advance, Advance Adjust and Credit Sale are collection modes: ticking one adds it to this template (it counts in Total Collection); the other fields are outside every total."
+            description="Tick the fields the DSR's Excess / Short & Adjustments box shows for outlets on this template. Advance, Advance Adjust, Credit Sale, Credit Sale Adjustment and Other Adjustment are collection modes: ticking one adds it to this template. No field of the box is part of Total Collection."
             columns={1}
           >
               <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2" aria-label="Fields shown in the Excess / Short & Adjustments box" data-testid="template-adjustment-switches">
@@ -472,7 +491,7 @@ const TemplateManager = () => {
                         />
                         <span>
                           {sw.label}
-                          {sw.code && <span className="block text-caption text-slate-500">{available ? 'Collection mode · counts in Total Collection' : reason}</span>}
+                          {sw.code && <span className="block text-caption text-slate-500">{available ? 'Collection mode · not in Total Collection' : reason}</span>}
                         </span>
                       </label>
                     </li>

@@ -6,6 +6,7 @@ import { PageHeader, ActionBadge, EmptyState } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useNotify } from '../../components/Notifications';
 import { usePagedList } from '../../lib/usePagedList';
+import { noResultsTitle } from '../../lib/listQuery';
 import { downloadFile } from '../../lib/download';
 import { errMsg } from '../../lib/format';
 import { roleLabel, orDash } from '../../lib/labels';
@@ -131,7 +132,7 @@ const AuditLog = () => {
   const exportAs = async (format) => {
     setExporting(format);
     try {
-      await downloadFile('/audit-logs/export', { ...baseParams, ...(applied.search ? { search: applied.search } : {}), format }, `audit-log.${format}`);
+      await downloadFile('/audit-logs/export', { ...baseParams, ...(applied.search ? { search: applied.search } : {}), ...(list.sort ? { sort: list.sort } : {}), format }, `audit-log.${format}`);
     } catch (e) {
       notify.error(errMsg(e, 'The export failed. Please try again.'));
     } finally {
@@ -147,9 +148,11 @@ const AuditLog = () => {
   const count = activeFilterCount(applied);
 
   const columns = [
-    { header: 'Date / time', cell: (r) => <span className="whitespace-nowrap">{fmtAuditTime(r.timestamp)}</span> },
+    { header: 'Date / time', sortKey: 'timestamp', sortLabel: 'date and time', cell: (r) => <span className="whitespace-nowrap">{fmtAuditTime(r.timestamp)}</span> },
     {
       header: 'User',
+      sortKey: 'userName',
+      sortLabel: 'user name',
       wrap: true,
       cell: (r) => (
         <div className="min-w-[8rem]">
@@ -158,7 +161,7 @@ const AuditLog = () => {
         </div>
       ),
     },
-    { header: 'Action', cell: (r) => <ActionBadge action={r.action} /> },
+    { header: 'Action', sortKey: 'action', cell: (r) => <ActionBadge action={r.action} /> },
     {
       header: 'About',
       wrap: true,
@@ -234,7 +237,7 @@ const AuditLog = () => {
 
       <DataTable
         title="Activity"
-        subtitle={applied.fromDate || applied.toDate ? `${applied.fromDate || 'start'} to ${applied.toDate || 'today'}, newest first` : 'All dates, newest first'}
+        subtitle={`${applied.fromDate || applied.toDate ? `${applied.fromDate || 'start'} to ${applied.toDate || 'today'}` : 'All dates'}${list.sort ? '' : ', newest first'}`}
         columns={columns}
         data={invalidRange ? [] : list.records}
         loading={list.loading}
@@ -244,9 +247,11 @@ const AuditLog = () => {
         onSearchChange={list.setSearch}
         pagination={list.pagination}
         onPageChange={list.setPage}
+        sort={list.sort}
+        onSort={list.setSort}
         pageSizeOptions={[25, 50, 100]}
         onPageSizeChange={list.setPageSize}
-        empty={<EmptyState className="h-60" icon={History} title="No activity for these filters" text={invalidRange || 'Try a wider date range or clear a filter.'} />}
+        empty={<EmptyState className="h-60" icon={History} title={noResultsTitle(list.search)} text={invalidRange || 'Try a wider date range or clear a filter.'} />}
         emptyText="No activity for these filters"
       />
     </div>

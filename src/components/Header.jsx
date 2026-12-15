@@ -1,50 +1,31 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, Menu, Store, CalendarDays, ChevronRight, Plus, ClipboardCheck } from 'lucide-react';
-import API from '../lib/api';
+import { Link, useLocation } from 'react-router-dom';
+import { Menu, Store, CalendarDays, ChevronRight, Plus, ClipboardCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { canUseVerificationQueue } from '../lib/access';
+import NotificationBell, { useBellData } from './NotificationBell';
+import { bellKind } from '../lib/bellNotifications';
 import { duplicateNames, outletDisplay } from '../lib/reportsView';
 import { breadcrumbFor } from '../config/routeTitles';
 import { headerDate, quickAction, queueBadge, profileRole } from '../lib/headerNav';
-
-const POLL_MS = 60000;
 
 // Header bar. Left: menu button (mobile), breadcrumb (config/routeTitles.js) and today's date in India.
 // Right: outlet switcher, the role's quick action (lib/headerNav.js), attention bell, user with their role.
 const Header = ({ onMenu }) => {
   const { user, selectedOutlet, switchOutlet, hasPermission } = useAuth();
-  const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [attention, setAttention] = useState(0);
   const [now, setNow] = useState(() => new Date());
 
   const assignedOutlets = user?.outletAccess || [];
   // Outlets by name; the code is added only where two assigned outlets share a name (and is always in the tooltip).
   const sameName = duplicateNames(assignedOutlets);
   const outletName = (o) => `${outletDisplay(o, sameName).name}${o.provisionalLocation === true ? ' · provisional location' : ''}`;
-  const isChecker = canUseVerificationQueue(hasPermission); // the checker bell opens the Verification Queue
-  // The maker bell opens the DSR List and counts from /reports/dashboard, both of which need DSR_READ.
-  const isMaker = !isChecker && hasPermission('DSR_UPDATE') && hasPermission('DSR_READ');
-  const bellTarget = isChecker ? '/checker/verification' : '/outlet/dsr?status=SENT_BACK';
-  const bellLabel = isChecker ? 'submitted DSRs in the verification queue' : 'DSRs sent back for correction';
 
-  // The bell counts what needs this user's action: submitted DSRs (checker) or sent-back DSRs (maker).
-  useEffect(() => {
-    if (!isChecker && !isMaker) return undefined;
-    let stop = false;
-    const load = async () => {
-      try {
-        const res = await API.get('/reports/dashboard');
-        if (!stop) setAttention(isChecker ? res.data.data.kpi.submitted : res.data.data.kpi.sentBack);
-      } catch {
-        /* the bell is informational; a failed refresh must not disturb the page */
-      }
-    };
-    load();
-    const t = setInterval(load, POLL_MS);
-    return () => { stop = true; clearInterval(t); };
-  }, [isChecker, isMaker]);
+  // The bell (components/NotificationBell.jsx): the user's pending work from GET /api/notifications, refreshed every 60 seconds. No bell for
+  // a role with nothing actionable (Viewer, read-only custom roles).
+  const kind = bellKind(user, hasPermission);
+  const bell = useBellData(kind);
+  // "Open queue" reuses the bell's count of SUBMITTED DSRs (no extra request).
+  const attention = bell.data?.groups?.find((g) => g.key === 'submitted')?.count ?? 0;
 
   // The date rolls over at midnight in India even if the tab stays open.
   useEffect(() => {
@@ -54,7 +35,6 @@ const Header = ({ onMenu }) => {
 
   const trail = breadcrumbFor(pathname);
   const action = quickAction(user, hasPermission, pathname);
-  // "Open queue" reuses the bell's count: for a checker that is the number of SUBMITTED DSRs (no extra request).
   const badge = action?.key === 'queue' ? queueBadge(attention) : null;
   const ActionIcon = action?.key === 'queue' ? ClipboardCheck : Plus;
   const actionTitle = action ? `${action.label}${badge ? ` (${attention} submitted DSR${attention === 1 ? '' : 's'} waiting)` : ''}` : '';
@@ -126,21 +106,7 @@ const Header = ({ onMenu }) => {
           </Link>
         )}
 
-        {(isChecker || isMaker) && (
-          <button
-            onClick={() => navigate(bellTarget)}
-            className="btn-icon relative h-10 w-10"
-            aria-label={`${attention} ${bellLabel}`}
-            title={`${attention} ${bellLabel}`}
-          >
-            <Bell className="h-[18px] w-[18px]" />
-            {attention > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary-700 px-1 text-[10px] font-bold text-white ring-2 ring-white">
-                {attention > 99 ? '99+' : attention}
-              </span>
-            )}
-          </button>
-        )}
+        {kind && <NotificationBell data={bell.data} reload={bell.reload} />}
 
         {/* The role under the name; the email is only in the tooltip. */}
         <div className="flex min-w-0 items-center gap-3 pl-1" title={[user?.name, role, user?.email].filter(Boolean).join(' · ')}>

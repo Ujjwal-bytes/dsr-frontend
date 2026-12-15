@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import {
   ATTACHMENT_ACCEPT, ATTACHMENT_FORMATS, MAX_ATTACHMENT_BYTES, attachmentProblem, fileTypeLabel, deleteBlockReason,
   DOCUMENT_CATEGORIES, groupDocuments, uploadEach, uploadPercent, progressLabel,
+  checkerDeletableIds,
 } from './attachments.js';
 
 const file = (name, size = 1000) => ({ name, size });
@@ -92,4 +93,12 @@ test('only the last Revenue Document of a saved DSR is protected from deletion',
   assert.strictEqual(deleteBlockReason([revenue, spare, slip], revenue), '');
   assert.strictEqual(deleteBlockReason([revenue, slip], slip), '');
   assert.strictEqual(deleteBlockReason([unsaved], unsaved), '', 'no DSR exists yet: the upload can be removed');
+});
+
+test('checker delete: only when the server allows it, and never the last Revenue Document', () => {
+  const docs = [{ _id: 'r1', documentType: 'REVENUE_DOCUMENT' }, { _id: 's1', documentType: 'COLLECTION_SLIP' }, { _id: 'o1', documentType: 'OTHER' }];
+  assert.deepStrictEqual([...checkerDeletableIds(false, docs)], []);
+  assert.deepStrictEqual([...checkerDeletableIds(true, docs)], ['s1', 'o1']);
+  assert.deepStrictEqual([...checkerDeletableIds(true, [...docs, { _id: 'r2', documentType: 'REVENUE_DOCUMENT' }])], ['r1', 's1', 'o1', 'r2']);
+  assert.deepStrictEqual([...checkerDeletableIds(true, [])], []);
 });

@@ -35,6 +35,14 @@ export const SUPPORTING_DOCUMENT_TYPES = [
   { type: 'OTHER', label: 'Supporting Document (UPI, other)' },
 ];
 
+// What can be added to a DSR in a given status: SUBMITTED every supporting type; LOCKED, PARTIALLY_POSTED and POSTED only the slips (Collection Slip, Credit Card Slip). The server
+// refuses anything else (attachmentController addDocumentAfterSubmit).
+export const POSTED_ADDABLE_TYPES = ['COLLECTION_SLIP', 'CREDIT_CARD_SLIP'];
+export const SLIPS_ONLY_STATUSES = ['LOCKED', 'PARTIALLY_POSTED', 'POSTED'];
+export const addableDocumentTypes = (status) => (SLIPS_ONLY_STATUSES.includes(status)
+  ? SUPPORTING_DOCUMENT_TYPES.filter((t) => POSTED_ADDABLE_TYPES.includes(t.type))
+  : SUPPORTING_DOCUMENT_TYPES);
+
 // Documents by category for display: only the categories that hold something, in order, each document once.
 export const groupDocuments = (documents = []) => DOCUMENT_CATEGORIES
   .map((c) => ({ ...c, documents: documents.filter((d) => d.documentType === c.type) }))
@@ -78,3 +86,12 @@ export const deleteBlockReason = (documents = [], document) => {
   const revenueDocuments = documents.filter((d) => d.documentType === 'REVENUE_DOCUMENT').length;
   return revenueDocuments > 1 ? '' : 'Required: use Replace to swap this file.';
 };
+
+// Corporate Checker, DSR not posted (the server says so: `documentsDeletable` on the DSR detail): the documents that can be deleted. Every one except
+// the last Revenue Document, which a DSR always needs. The server applies the same rules (attachmentController checkerDeleteDocument).
+export const checkerDeletableIds = (documentsDeletable, documents = []) => {
+  if (!documentsDeletable) return new Set();
+  const revenue = documents.filter((d) => d.documentType === 'REVENUE_DOCUMENT');
+  return new Set(documents.filter((d) => d.documentType !== 'REVENUE_DOCUMENT' || revenue.length > 1).map((d) => String(d._id)));
+};
+export const DELETE_REASON_MAX = 500;

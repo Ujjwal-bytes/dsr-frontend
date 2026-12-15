@@ -39,10 +39,25 @@ export const actionsOf = (modules = []) => {
 };
 
 const STATUS_NAME = 'Activate / Deactivate';
-const ABBR = { READ: 'R', CREATE: 'C', UPDATE: 'U', DELETE: 'A', STATUS_UPDATE: 'A', VERIFY: 'V', POST: 'P' };
+// One letter per action in the matrix cells. Letters must differ within every module's cell (abbrClashes checks it): Retry is "T" (reTry)
+// because Read already holds "R" in the SAP cell. Display only: permission codes are unchanged.
+const ABBR = { READ: 'R', CREATE: 'C', UPDATE: 'U', DELETE: 'A', STATUS_UPDATE: 'A', VERIFY: 'V', POST: 'P', RETRY: 'T' };
 const NAMES = { DELETE: STATUS_NAME, STATUS_UPDATE: STATUS_NAME };
 export const actionAbbr = (action) => ABBR[action] || String(action).charAt(0);
 export const actionName = (action) => NAMES[action] || titleCase(action);
+// The name with its matrix letter, for tooltips and the detail grid: "Retry (T)".
+export const actionNameWithAbbr = (action) => `${actionName(action)} (${actionAbbr(action)})`;
+
+// Modules whose cell would show the same letter for two different actions: [{ module, letter, actions }]. Empty = every cell readable.
+export const abbrClashes = (modules = []) => modules.flatMap((m) => {
+  const byLetter = new Map();
+  for (const p of m.permissions) {
+    const col = actionColumn(p.action);
+    const letter = actionAbbr(p.action);
+    byLetter.set(letter, [...new Set([...(byLetter.get(letter) || []), col])]);
+  }
+  return [...byLetter].filter(([, cols]) => cols.length > 1).map(([letter, actions]) => ({ module: m.key, letter, actions }));
+});
 
 // The permissions a role is DISPLAYED with. The Admin role passes every server check by role, except the Outlet Maker DSR entry
 // permissions (authMiddleware adminBypasses; access.js roleHasPermission), whatever its stored list says. That list is fixed and predates
@@ -60,9 +75,11 @@ export const moduleAccess = (permissions = [], module) => {
 };
 
 // Screen-reader / tooltip text for a matrix cell: "Outlet Maker · DSR: Read, Create, Update granted; Verify, Post not granted".
-export const cellLabel = (roleTitle, module, access) => {
-  const granted = access.actions.filter((a) => a.granted).map((a) => actionName(a.action));
-  const missing = access.actions.filter((a) => !a.granted).map((a) => actionName(a.action));
+// `letters: true` adds each action's matrix letter ("Read (R)"), for the visible tooltip; the accessible label stays plain words.
+export const cellLabel = (roleTitle, module, access, { letters = false } = {}) => {
+  const name = letters ? actionNameWithAbbr : actionName;
+  const granted = access.actions.filter((a) => a.granted).map((a) => name(a.action));
+  const missing = access.actions.filter((a) => !a.granted).map((a) => name(a.action));
   const parts = [];
   if (granted.length) parts.push(`${granted.join(', ')} granted`);
   if (missing.length) parts.push(`${missing.join(', ')} not granted`);

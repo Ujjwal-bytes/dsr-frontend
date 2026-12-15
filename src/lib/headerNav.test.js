@@ -109,8 +109,11 @@ test('the role is shown under the name: sentence case for shipped roles, the Rol
 
 test('the checker badge reuses the bell count; the header adds no request of its own', () => {
   const header = read('components/Header.jsx');
-  assert.equal((header.match(/API\.get\(/g) || []).length, 1, 'only the existing /reports/dashboard poll');
+  assert.equal((header.match(/API\.get\(/g) || []).length, 0, 'the header itself makes no request');
   assert.match(header, /queueBadge\(attention\)/);
+  const bell = read('components/NotificationBell.jsx');
+  assert.deepEqual([...bell.matchAll(/API\.get\('([^']+)'/g)].map((m) => m[1]), ['/notifications'], 'one request: the bell endpoint');
+  assert.match(bell, /POLL_MS = 60000/, 'refreshed every 60 seconds');
 });
 
 test('rendered header per role: quick action, role under the name, no email, no search', async () => {
@@ -147,6 +150,11 @@ test('rendered header per role: quick action, role under the name, no email, no 
   }
   assert.match(headerOf(ADMIN, '/admin/users'), /Administration[\s\S]*aria-current="page"[^>]*>Users</);
   assert.match(headerOf(ADMIN, '/dashboard'), /data-testid="header-role">Admin</);
+
+  // The bell: maker, checker and admin (and custom roles that do that work); never a read-only role. No badge before the first load.
+  for (const user of [MAKER, CHECKER, ADMIN, CUSTOM_REVIEWER, CUSTOM_ENTRY]) assert.match(headerOf(user, '/dashboard'), /data-testid="notification-bell"/, user.roleCode);
+  for (const user of [VIEWER, CUSTOM_READER]) assert.doesNotMatch(headerOf(user, '/dashboard'), /notification-bell/, user.roleCode);
+  assert.doesNotMatch(headerOf(MAKER, '/dashboard'), /notification-badge/);
 
   const custom = headerOf(CUSTOM_REVIEWER, '/reports');
   assert.match(custom, /Open queue/);

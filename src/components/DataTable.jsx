@@ -1,5 +1,6 @@
 import React from 'react';
-import { Search, Plus, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ChevronsUpDown } from 'lucide-react';
+import { Search, Plus, ChevronLeft, ChevronRight } from 'lucide-react';
+import SortHeader, { ariaSort } from './SortHeader';
 import { EmptyState, LoadingState, ErrorState } from './ui';
 import { rangeText } from '../lib/dsrListView';
 
@@ -43,7 +44,6 @@ const DataTable = ({
   onPageSizeChange,
   className = 'card overflow-hidden',
 }) => {
-  const nextSort = (key) => (sort === key ? `-${key}` : key);
   const hasToolbar = Boolean(title || onSearchChange || onStatusFilterChange || toolbar || onCreate);
   const skeleton = keepRowsWhileLoading && loading && data.length === 0;
   const showRows = data.length > 0 && (!loading || keepRowsWhileLoading);
@@ -84,7 +84,7 @@ const DataTable = ({
         </div>
       </div>}
 
-      <div className={`${scrollClassName} overflow-auto ${hasToolbar ? 'border-t border-slate-100' : ''}`} aria-busy={loading || undefined}>
+      <div className={`${scrollClassName} relative overflow-auto ${hasToolbar ? 'border-t border-slate-100' : ''}`} aria-busy={loading || undefined}>
         {error ? (
           <ErrorState className="h-60" message={error} onRetry={onRetry} />
         ) : loading && !skeleton && !showRows ? (
@@ -97,21 +97,16 @@ const DataTable = ({
               <tr className="sticky top-0 z-10 bg-slate-50">
                 {columns.map((col, idx) => {
                   const sortable = col.sortKey && onSort;
-                  const active = sortable && (sort === col.sortKey || sort === `-${col.sortKey}`);
-                  const Icon = !active ? ChevronsUpDown : sort.startsWith('-') ? ArrowDown : ArrowUp;
                   return (
                     <th
                       key={idx}
                       scope="col"
                       className={`th ${col.align === 'right' ? 'text-right' : ''} ${col.className || ''}`}
-                      aria-sort={active ? (sort.startsWith('-') ? 'descending' : 'ascending') : undefined}
+                      aria-sort={sortable ? ariaSort(sort, col.sortKey) : undefined}
                     >
-                      {sortable ? (
-                        <button className={`inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-900 ${col.align === 'right' ? 'flex-row-reverse text-right' : 'text-left'}`} onClick={() => onSort(nextSort(col.sortKey))} title={col.sortLabel ? `Sort by ${col.sortLabel}` : undefined}>
-                          {col.header}
-                          <Icon aria-hidden="true" className={`h-3 w-3 shrink-0 ${active ? 'text-primary-700' : 'text-slate-400'}`} />
-                        </button>
-                      ) : col.header}
+                      {sortable
+                        ? <SortHeader label={col.header} sortKey={col.sortKey} sort={sort} onSort={onSort} sortLabel={col.sortLabel} align={col.align} />
+                        : col.header}
                     </th>
                   );
                 })}

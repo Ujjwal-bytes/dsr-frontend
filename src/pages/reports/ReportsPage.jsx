@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import StatusBadge from '../../components/StatusBadge';
 import ProvisionalBadge from '../../components/ProvisionalBadge';
 import { EmptyState, LoadingState, ErrorState } from '../../components/ui';
+import SortHeader, { ariaSort } from '../../components/SortHeader';
 import MultiSelect from '../../components/MultiSelect';
 import { downloadFile } from '../../lib/download';
 import { num, fmtDate, fmtDateTime, errMsg } from '../../lib/format';
@@ -18,6 +19,12 @@ import {
   duplicateNames, outletDisplay, reasonSummary, needsDate,
 } from '../../lib/reportsView';
 import { DATE_REQUIRED_MESSAGE, NO_RECORDS_FOR_DATE } from '../../lib/dateGate';
+import { revenueDocumentReferences } from '../../lib/dsrEntry';
+import { NoDsrTag } from '../../components/NoDsrView';
+import { isNoDsr } from '../../lib/noDsr';
+
+// Day-wise rows that are not DSRs: a Missing outlet day (no record at all) or a No DSR declaration. Neither has amounts or counts in a total.
+const notDsr = (r) => r.missing === true || isNoDsr(r);
 
 // ---- Report registry ------------------------------------------------------------------------------------------------------------------
 // `cell(row, view)` renders a column; `view` resolves outlet and business-area display names. Columns, data and the API are unchanged:
@@ -86,32 +93,45 @@ const workflowReport = (label, description) => ({
   summary: 'workflow',
 });
 
+// Day-wise amount columns the server can sort by (reportController DAY_SORTS).
+const DAY_AMOUNT_SORTS = { 'Gross Revenue': 'grossRevenue', Collection: 'totalCollection', 'Excess / Short': 'excessShort' };
+const DAY_DEFAULT_SORT = '-businessDate'; // newest business date first (the server's default too)
+
 const REPORTS = {
   day: {
     label: 'Day-wise',
-    description: 'Every DSR by business date, drafts included. Only submitted and posted DSRs count toward financial totals; other rows are shown muted.',
+    description: 'Every DSR by business date, drafts included, every No DSR declaration, and every outlet day with nothing (Missing). Only submitted and posted DSRs count toward financial totals.',
     noun: ['DSR', 'DSRs'],
     paged: true,
     columns: [
-      { header: 'Business Date', cell: (r) => fmtDate(r.businessDate) },
-      { header: 'Outlet', wrap: true, cell: (r, view) => <Outlet o={r} view={view} /> },
+      { header: 'Business Date', sortKey: 'businessDate', cell: (r) => fmtDate(r.businessDate) },
+      { header: 'Outlet', sortKey: 'outletCode', sortLabel: 'outlet code', wrap: true, cell: (r, view) => <Outlet o={r} view={view} /> },
       areaCol,
       {
         header: 'Status',
+        sortKey: 'status',
         cell: (r) => (
           <span className="inline-flex flex-col items-start gap-1">
+            {isNoDsr(r) && <NoDsrTag />}
             <StatusBadge status={r.status} />
-            {!r.inFinancialTotals && <span className="text-caption text-slate-500" title="Not part of the financial (reported) totals">not in totals</span>}
+            {!r.inFinancialTotals && !notDsr(r) && <span className="text-caption text-slate-500" title="Not part of the financial (reported) totals">not in totals</span>}
           </span>
         ),
       },
-      { header: 'Collection No', cell: (r) => r.collectionNumber || '—' },
-      // Amounts of rows outside the financial totals are muted so a draft can never be read as reported sales.
-      ...amountCols.map((c) => ({ ...c, cell: (r) => (r.inFinancialTotals ? c.cell(r) : <span className="text-slate-400" title="Not part of the financial (reported) totals">{c.cell(r)}</span>) })),
+      { header: 'Collection No', cell: (r) => (notDsr(r) ? '' : r.collectionNumber || '—') },
+      { header: 'Revenue Doc Ref', cell: (r) => (notDsr(r) ? '' : revenueDocumentReferences(r).join(', ') || '—') },
+      // Amounts of rows outside the financial totals are muted so a draft can never be read as reported sales. Missing and No DSR rows have none (blank).
+      ...amountCols.map((c) => ({ ...c, sortKey: DAY_AMOUNT_SORTS[c.header], cell: (r) => (notDsr(r) ? '' : r.inFinancialTotals ? c.cell(r) : <span className="text-slate-400" title="Not part of the financial (reported) totals">{c.cell(r)}</span>) })),
       selectedCol,
+      // A DSR's Final Remarks and a No DSR declaration's reason, in separate columns (the API blanks each on the other kinds of row).
+      ...[['Final Remarks', 'finalRemarks'], ['No DSR Reason', 'noDsrReason']].map(([header, key]) => ({ header, wrap: true, cell: (r) => (r[key] ? <span className="block max-w-[24rem] whitespace-pre-line break-words text-slate-700">{r[key]}</span> : '') })),
     ],
-    rowKey: (r) => r._id,
-    note: 'Operational register: every DSR is listed, drafts included. Only SUBMITTED and POSTED rows belong to the financial (reported) totals; SAVED drafts and SENT_BACK rows are marked "not in totals" and shown muted. The register has no total of its own.',
+    // A Missing row has no _id: the outlet and day identify it.
+    rowKey: (r) => r._id || `${r.outletId}|${r.businessDate}`,
+    summary: 'day',
+    // "DSRs only" sends the four DSR statuses, which the register keeps (elsewhere an empty Status already means them all).
+    keepsAllStatuses: true,
+    note: 'Operational register: every DSR is listed, drafts included; every No DSR declaration (the outlet said why no DSR was filled), with its approval state and reason; and one "Missing" row for each outlet and business day (up to today, from the outlet\'s opening date, outside deactivated periods) that has neither. Only SUBMITTED, LOCKED, PARTIALLY_POSTED and POSTED DSRs belong to the financial (reported) totals; SAVED drafts and SENT_BACK DSRs are marked "not in totals" and shown muted. No DSR and Missing rows have no amounts and never count toward any total. The register has no total of its own.',
   },
   month: {
     label: 'Month-wise',
@@ -199,11 +219,12 @@ const REPORTS = {
   'pending-posting': workflowReport('Pending posting', 'Verified DSRs that are not yet posted.'),
 };
 
-// Financial tabs total SUBMITTED and POSTED DSRs unless a Status is chosen (server default: reported sales; SAVED drafts and SENT_BACK excluded).
+// Financial tabs total SUBMITTED, LOCKED, PARTIALLY_POSTED and POSTED DSRs unless a Status is chosen (server default: reported sales; SAVED drafts and SENT_BACK excluded).
 const FINANCIAL_STATUS_OPTIONS = [
-  { value: '', label: 'Reported (submitted + posted)' },
+  { value: '', label: 'Reported (submitted, locked, partially posted, posted)' },
   { value: 'POSTED', label: 'Posted only (finalized)' },
   { value: 'SUBMITTED', label: 'Submitted only' },
+  { value: 'LOCKED,PARTIALLY_POSTED', label: 'Locked or partially posted (being posted to SAP)' },
   { value: 'SENT_BACK', label: 'Sent back only' },
   { value: 'SAVED', label: 'Saved drafts only' },
   { value: ALL_STATUSES, label: 'All statuses incl. drafts' },
@@ -212,8 +233,13 @@ const REGISTER_STATUS_OPTIONS = [
   { value: '', label: 'All statuses' },
   { value: 'SAVED', label: 'Saved (draft)' },
   { value: 'SUBMITTED', label: 'Submitted' },
+  { value: 'LOCKED', label: 'Locked' },
+  { value: 'PARTIALLY_POSTED', label: 'Partially posted' },
   { value: 'SENT_BACK', label: 'Sent back' },
   { value: 'POSTED', label: 'Posted' },
+  { value: 'NO_DSR', label: 'No DSR (declared)' },
+  { value: 'MISSING', label: 'Missing (nothing entered)' },
+  { value: ALL_STATUSES, label: 'DSRs only (hide No DSR and Missing)' },
 ];
 
 const plural = (n, [one, many]) => `${n} ${n === 1 ? one : many}`;
@@ -231,6 +257,12 @@ const resultSummary = (report, { rows, pagination, meta }) => {
     return {
       main: `${plural(t.count, ['DSR', 'DSRs'])} waiting`,
       sub: [t.count > 0 ? `oldest ${plural(t.oldestCalendarDays, ['day', 'days'])}` : '', t.shown < t.count ? `${t.shown} listed` : ''].filter(Boolean).join(' · '),
+    };
+  }
+  if (report.summary === 'day' && pagination && t && t.dsrRows !== undefined) {
+    return {
+      main: [plural(t.dsrRows, report.noun), t.noDsrRows ? `${t.noDsrRows} No DSR` : '', t.missingRows ? `${t.missingRows} Missing` : ''].filter(Boolean).join(' · '),
+      sub: meta.missingNote || '',
     };
   }
   if (report.paged && pagination) return { main: plural(pagination.total, report.noun), sub: '' };
@@ -317,6 +349,9 @@ const ReportsPage = () => {
   const [pageState, setPageState] = useState({ key: searchKey, page: 1 });
   const page = pageState.key === searchKey ? pageState.page : 1;
   const setPage = (p) => setPageState({ key: searchKey, page: p });
+  // Column sort of the paged (Day-wise) report, done on the server across every page; changing it starts again at page 1.
+  const [sort, setSortState] = useState(DAY_DEFAULT_SORT);
+  const setSort = (v) => { setSortState(v); setPage(1); };
 
   const [info, setInfo] = useState({ definition: '', meta: null, statusBasis: '' });
   const [lookups, setLookups] = useState({ outlets: [], revenueHeads: [], areas: {} });
@@ -338,11 +373,13 @@ const ReportsPage = () => {
   const appliedCount = Object.keys(activeFilters).length;
   const anyFilterValue = appliedCount > 0 || Object.values(draft).some(Boolean);
   const set = (k) => (e) => setDraft((f) => ({ ...f, [k]: e.target.value }));
+  // On this tab the four-status value is kept in the URL where the report gives it a meaning of its own (Day-wise: hide No DSR rows).
+  const keepStatus = { financial: report.financial || report.keepsAllStatuses === true };
   // Choosing, changing or clearing a date applies at once (with the rest of the form), so a previous date's rows never stay on screen.
   const setDate = (k) => (e) => {
     const next = { ...draft, [k]: e.target.value };
     setDraft(next);
-    if (!dateRangeError(next.fromDate, next.toDate) && !sameFilters(next, applied)) setSearchParams(reportSearch(tab, next, { financial: report.financial }));
+    if (!dateRangeError(next.fromDate, next.toDate) && !sameFilters(next, applied)) setSearchParams(reportSearch(tab, next, keepStatus));
   };
   const setMulti = (k) => (v) => setDraft((f) => ({ ...f, [k]: v }));
   const hrefFor = (key) => `/reports?${reportSearch(key, applied, { financial: REPORTS[key].financial })}`;
@@ -388,7 +425,7 @@ const ReportsPage = () => {
         setLoading(true);
         setLoadError('');
         const params = { ...activeFilters };
-        if (report.paged) { params.page = page; params.limit = 25; }
+        if (report.paged) { params.page = page; params.limit = 25; params.sort = sort; }
         const res = await API.get(`/reports/${tab}`, { params });
         if (cancelled) return;
         setResult({ tab, rows: res.data.data.records });
@@ -404,24 +441,31 @@ const ReportsPage = () => {
     };
     run();
     return () => { cancelled = true; };
-  }, [tab, activeKey, page, attempt, rangeError, dateMissing]);
+  }, [tab, activeKey, page, attempt, rangeError, dateMissing, sort]);
 
   const apply = (e) => {
-    e.preventDefault();
+    e?.preventDefault();
     if (draftRangeError || !dirty) return;
-    setSearchParams(reportSearch(tab, draft, { financial: report.financial }));
+    setSearchParams(reportSearch(tab, draft, keepStatus));
+  };
+  // Enter in a date or select filter applies at once (the Apply button stays). Keys from a MultiSelect panel (rendered in a portal, but
+  // React still bubbles them here) are skipped: there Enter ticks an option. A closed MultiSelect applies through its onEnter.
+  const applyOnEnter = (e) => {
+    if (e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (!e.target.matches?.('input, select') || !e.currentTarget.contains(e.target)) return;
+    apply(e);
   };
   const reset = () => {
     setDraft(EMPTY_FILTERS);
     setSearchParams(reportSearch(tab, EMPTY_FILTERS));
   };
-  const removeShortcut = (k) => setSearchParams(reportSearch(tab, { ...applied, [k]: '' }, { financial: report.financial }));
+  const removeShortcut = (k) => setSearchParams(reportSearch(tab, { ...applied, [k]: '' }, keepStatus));
 
   // Export uses exactly the filters currently applied (never the page number, never unapplied edits).
   const exportAs = async (format) => {
     setExporting(format);
     try {
-      await downloadFile(`/reports/${tab}/export`, { ...activeFilters, format }, `dsr-${tab}.${format}`);
+      await downloadFile(`/reports/${tab}/export`, { ...activeFilters, ...(report.paged ? { sort } : {}), format }, `dsr-${tab}.${format}`);
       notify.success(`${report.label} report exported.`);
     } catch (err) {
       notify.error(errMsg(err, 'Export failed'));
@@ -470,7 +514,7 @@ const ReportsPage = () => {
             </div>
           )}
 
-          <form onSubmit={apply} aria-label={`${report.label} filters`} noValidate>
+          <form onSubmit={apply} onKeyDown={applyOnEnter} aria-label={`${report.label} filters`} noValidate>
             <button
               type="button"
               className="btn-secondary w-full justify-between md:hidden"
@@ -500,6 +544,7 @@ const ReportsPage = () => {
                   options={outletOptions.map((o) => ({ value: o.id, label: o.name }))}
                   value={draft.outletId}
                   onChange={setMulti('outletId')}
+                  onEnter={apply}
                 />
                 {showStatus && (
                   <div className={`min-w-0 ${report.financial ? 'md:w-[19.5rem]' : 'md:w-48'}`}>
@@ -519,6 +564,7 @@ const ReportsPage = () => {
                       options={areaCodes.map((a) => ({ value: a, label: view.area(a) }))}
                       value={draft.businessAreaCode}
                       onChange={setMulti('businessAreaCode')}
+                      onEnter={apply}
                     />
                     {showRevenue && (
                       <MultiSelect
@@ -529,6 +575,7 @@ const ReportsPage = () => {
                         options={lookups.revenueHeads.map((r) => ({ value: r.revenueCode, label: r.revenueHead || r.revenueCode }))}
                         value={draft.revenueCode}
                         onChange={setMulti('revenueCode')}
+                        onEnter={apply}
                       />
                     )}
                   </>
@@ -540,7 +587,7 @@ const ReportsPage = () => {
                     aria-expanded={moreOpen}
                     onClick={() => setMoreOpen((o) => !o)}
                   >
-                    {moreOpen ? 'Fewer filters' : `More filters${moreCount ? ` (${moreCount})` : ''}`}
+                    {moreOpen ? 'Less filters' : `More filters${moreCount ? ` (${moreCount})` : ''}`}
                   </button>
                   <button type="button" className="text-helper font-semibold text-slate-600 hover:text-slate-900 disabled:cursor-not-allowed disabled:text-slate-300" disabled={!anyFilterValue} onClick={reset}>Reset</button>
                   <button type="submit" className="btn-primary px-4 py-2" disabled={!dirty || Boolean(draftRangeError)}>Apply</button>
@@ -600,9 +647,9 @@ const ReportsPage = () => {
           </div>
         )}
 
-        <div className="max-h-[70vh] overflow-auto border-t border-slate-200">
+        <div className="relative max-h-[70vh] overflow-auto border-t border-slate-200">
           {dateMissing ? (
-            <DatePrompt onPick={(fromDate, toDate) => setSearchParams(reportSearch(tab, { ...draft, fromDate, toDate }, { financial: report.financial }))} />
+            <DatePrompt onPick={(fromDate, toDate) => setSearchParams(reportSearch(tab, { ...draft, fromDate, toDate }, keepStatus))} />
           ) : loadError ? (
             <ErrorState className="py-14" message={loadError} onRetry={rangeError ? undefined : () => setAttempt((n) => n + 1)} />
           ) : loading ? (
@@ -618,7 +665,14 @@ const ReportsPage = () => {
               <caption className="sr-only">{report.label}{summary ? `: ${summary.main}` : ''}</caption>
               <thead>
                 <tr className="sticky top-0 z-10 bg-slate-50 shadow-[inset_0_-1px_0_theme(colors.slate.200)]">
-                  {columns.map((c) => <th key={c.header} scope="col" className={`th whitespace-nowrap py-2.5 ${c.align === 'right' ? 'text-right' : ''}`}>{c.header}</th>)}
+                  {columns.map((c) => {
+                    const sortable = report.paged && c.sortKey;
+                    return (
+                      <th key={c.header} scope="col" className={`th whitespace-nowrap py-2.5 ${c.align === 'right' ? 'text-right' : ''}`} aria-sort={sortable ? ariaSort(sort, c.sortKey) : undefined}>
+                        {sortable ? <SortHeader label={c.header} sortKey={c.sortKey} sort={sort} onSort={setSort} sortLabel={c.sortLabel} align={c.align} /> : c.header}
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

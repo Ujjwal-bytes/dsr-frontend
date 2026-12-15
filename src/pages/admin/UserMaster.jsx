@@ -6,6 +6,7 @@ import { useNotify } from '../../components/Notifications';
 import DataTable from '../../components/DataTable';
 import StatusBadge from '../../components/StatusBadge';
 import { PageHeader } from '../../components/ui';
+import ExportButton from '../../components/ExportButton';
 import Modal from '../../components/Modal';
 import { usePagedList } from '../../lib/usePagedList';
 import { errMsg } from '../../lib/format';
@@ -135,9 +136,9 @@ const UserMaster = () => {
 
   const roleOf = (u) => (u.role && u.role.roleCode ? u.role : { roleCode: u.roleCode });
   const columns = [
-    { header: 'User', wrap: true, className: 'min-w-[14rem] pl-4 sm:pl-5', cell: (u) => <CellStack primary={orDash(u.name)} secondary={orDash(u.email)} /> },
-    { header: 'User ID', cell: (u) => <Code strong>{u.userId}</Code> },
-    { header: 'Role', cell: (u) => <span className="text-slate-800">{nameOfRole(roleOf(u))}</span> },
+    { header: 'User', sortKey: 'name', sortLabel: 'name', wrap: true, className: 'min-w-[14rem] pl-4 sm:pl-5', cell: (u) => <CellStack primary={orDash(u.name)} secondary={orDash(u.email)} /> },
+    { header: 'User ID', sortKey: 'userId', cell: (u) => <Code strong>{u.userId}</Code> },
+    { header: 'Role', sortKey: 'roleCode', sortLabel: 'role code', cell: (u) => <span className="text-slate-800">{nameOfRole(roleOf(u))}</span> },
     {
       header: 'Outlet access',
       cell: (u) => {
@@ -146,7 +147,7 @@ const UserMaster = () => {
         return isOutletScopedRole(roleOf(u)) ? <span className="font-medium text-rose-700">No outlet assigned</span> : <span className="text-slate-500">All outlets</span>;
       },
     },
-    { header: 'Status', cell: (u) => <StatusBadge status={u.status} /> },
+    { header: 'Status', sortKey: 'status', cell: (u) => <StatusBadge status={u.status} /> },
     ...(canUpdate || canDelete
       ? [{
           header: <span className="sr-only">Actions</span>,
@@ -172,13 +173,17 @@ const UserMaster = () => {
   ];
 
   const filtered = emptyKind({ search: list.search, status: list.status }) === 'filtered';
+  const clearFilters = () => { list.setSearch(''); list.setStatus(''); };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="User Master"
         subtitle="Users, their role and the outlets they can work with."
-        actions={canCreate && <button type="button" className="btn-primary" onClick={openCreate}><Plus className="h-4 w-4" aria-hidden="true" /> Add user</button>}
+        actions={<>
+          <ExportButton path="/users" filters={{ search: list.search, status: list.status, sort: list.sort }} fallbackName="Users.xlsx" />
+          {canCreate && <button type="button" className="btn-primary" onClick={openCreate}><Plus className="h-4 w-4" aria-hidden="true" /> Add user</button>}
+        </>}
       />
 
       <section className="card overflow-hidden" aria-label="Users">
@@ -189,6 +194,7 @@ const UserMaster = () => {
           searchHint="Searches user ID, name and e-mail"
           status={list.status}
           onStatus={list.setStatus}
+          onClear={clearFilters}
           total={list.error ? undefined : list.pagination.total}
           loading={list.loading && list.records.length === 0}
         />
@@ -203,9 +209,11 @@ const UserMaster = () => {
           onRetry={list.reload}
           pagination={list.pagination}
           onPageChange={list.setPage}
+          sort={list.sort}
+          onSort={list.setSort}
           pageSizeOptions={MASTER_PAGE_SIZES}
           onPageSizeChange={list.setPageSize}
-          empty={<ListEmpty filtered={filtered} noun="users" onClear={() => { list.setSearch(''); list.setStatus(''); }} onCreate={canCreate ? openCreate : undefined} createLabel="Add user" />}
+          empty={<ListEmpty filtered={filtered} search={list.search} noun="users" onClear={clearFilters} onCreate={canCreate ? openCreate : undefined} createLabel="Add user" />}
         />
       </section>
 

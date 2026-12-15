@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pencil, Lock, AlertTriangle } from 'lucide-react';
-import { groupModules, moduleAccess, cellLabel, actionAbbr, actionName, effectivePermissions } from '../lib/roleMatrix';
+import { groupModules, moduleAccess, cellLabel, actionAbbr, actionName, actionNameWithAbbr, effectivePermissions } from '../lib/roleMatrix';
 
 // Role × module comparison matrix (read-only). Each cell shows the module's actions as letters; a filled letter is granted, an
 // outlined one is not, and the full wording is in the cell's accessible label / tooltip. Editing happens one role at a time in the
@@ -56,7 +56,7 @@ const RoleMatrix = ({ roles, modules, titleOf, total, isSystem, isFixed, canEdit
               <th
                 key={m.key}
                 scope="col"
-                title={`${m.label}: ${m.permissions.map((p) => actionName(p.action)).join(', ')}`}
+                title={`${m.label}: ${m.permissions.map((p) => actionNameWithAbbr(p.action)).join(', ')}`}
                 className={`px-1 pb-2.5 pt-1 align-bottom text-helper font-semibold leading-tight text-slate-600 ${i === 0 ? 'border-l border-slate-100 pl-2' : ''}`}
               >
                 {m.label}
@@ -109,7 +109,7 @@ const RoleMatrix = ({ roles, modules, titleOf, total, isSystem, isFixed, canEdit
                   const label = cellLabel(title, m, access);
                   return (
                     <td key={m.key} className={`px-1 py-3 ${i === 0 ? 'border-l border-slate-100 pl-2' : ''}`}>
-                      <span role="img" aria-label={label} title={label} className="inline-flex"><ActionBar actions={access.actions} /></span>
+                      <span role="img" aria-label={label} title={cellLabel(title, m, access, { letters: true })} className="inline-flex"><ActionBar actions={access.actions} /></span>
                     </td>
                   );
                 }))}

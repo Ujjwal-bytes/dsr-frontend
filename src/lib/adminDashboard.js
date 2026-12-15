@@ -77,12 +77,14 @@ export const statusRows = (kpi, can) => {
   return [
     { key: 'SAVED', label: 'Saved drafts', value: k.saved, to: to('SAVED') },
     { key: 'SUBMITTED', label: 'Submitted', value: k.submitted, to: to('SUBMITTED') },
+    { key: 'LOCKED', label: 'Locked for SAP', value: k.locked, to: to('LOCKED') },
+    { key: 'PARTIALLY_POSTED', label: 'Partially posted', value: k.partiallyPosted, to: to('PARTIALLY_POSTED') },
     { key: 'SENT_BACK', label: 'Sent back', value: k.sentBack, to: to('SENT_BACK') },
     { key: 'POSTED', label: 'Posted', value: k.posted, to: to('POSTED') },
   ];
 };
 
-export const totalDsrs = (kpi) => (kpi ? (kpi.saved || 0) + (kpi.submitted || 0) + (kpi.sentBack || 0) + (kpi.posted || 0) : 0);
+export const totalDsrs = (kpi) => (kpi ? (kpi.saved || 0) + (kpi.submitted || 0) + (kpi.locked || 0) + (kpi.partiallyPosted || 0) + (kpi.sentBack || 0) + (kpi.posted || 0) : 0);
 
 // Each status row's share of the all-time total, for the distribution bar: exact fraction for the width, whole percent for display
 // (largest-remainder rounding, so the shown percentages always add up to 100).

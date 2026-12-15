@@ -12,21 +12,23 @@ import { useNotify } from '../../components/Notifications';
 import StatusBadge from '../../components/StatusBadge';
 import { LoadingState } from '../../components/ui';
 import { ExcessShortValue } from '../../components/DsrView';
+import NoDsrDeclarationPage, { MarkNoDsrButton } from '../../components/NoDsrDeclaration';
+import { isNoDsr } from '../../lib/noDsr';
 import { signedAmountText, signedAmountValue, signedAmountProblem } from '../../lib/customerMaster';
 import AmountInput from '../../components/AmountInput';
 import CollectionEntry from '../../components/CollectionEntry';
 import { AdjustmentBoxFields } from '../../components/AdjustmentBox';
 import { ADJUSTMENT_BOX } from '../../config/adjustmentBox';
-import { visibleBoxFields, gridCollectionRows, boxHint, recordAccount, mappingAccount, missingAccounts } from '../../lib/adjustmentBox';
+import { visibleBoxFields, gridCollectionRows, countedCollectionTotal, boxHint, recordAccount, mappingAccount, missingAccounts, boxFieldIssues, signedCollectionProblem, remarkProblem } from '../../lib/adjustmentBox';
 import { num, errMsg, isoDay, fmtDate, fmtDateTime } from '../../lib/format';
 import { outletLabel as formatOutlet } from '../../lib/labels';
 import ProvisionalBadge from '../../components/ProvisionalBadge';
 import { buildTaxMap, previewTax, groupTaxByColumn, taxCodeProblem } from '../../lib/tax';
 import {
-  entryIssues, submitChecklist, VARIATION_MIN, FIELD_IDS, DOCUMENT_SLOTS, revenueDocumentCount, documentsOfSlot, collectionRows, enteredKeys, visibleCollectionRows, initialCollectionView,
+  entryIssues, nonNegativeProblem, submitChecklist, FIELD_IDS, DOCUMENT_SLOTS, revenueDocumentCount, documentsOfSlot, collectionRows, enteredKeys, visibleCollectionRows, initialCollectionView,
   exitLink, exitLabel, businessTodayKey, isFutureDateKey, FUTURE_DATE_MESSAGE,
-  isEditableStatus, existingDsrMessage, SUBMITTED_MESSAGE, RESUBMITTED_MESSAGE, initialBusinessDate, isDateKey,
-  ADJUSTMENT_FIELDS, READ_ONLY_INPUT, SYSTEM_GENERATED_HINT, NOT_GENERATED, revenueDocumentReferences, collectionNumberOf, WBS_MAX, WBS_HINT,
+  isEditableStatus, existingDsrMessage, SUBMITTED_MESSAGE, RESUBMITTED_MESSAGE, initialBusinessDate, isDateKey, dateNavigationTarget, DATE_PICK_HINT,
+  ADJUSTMENT_FIELDS, READ_ONLY_INPUT, SYSTEM_GENERATED_HINT, NOT_GENERATED, revenueDocumentReferences, collectionNumberOf,
 } from '../../lib/dsrEntry';
 
 const toNumber = (v) => (v === '' || v === undefined ? 0 : Number(v));
@@ -126,8 +128,14 @@ const DSREntry = () => {
   // A new DSR starts on the business day today in India time (not UTC, not the browser's zone); future dates are refused.
   // A link may name the date (?date=YYYY-MM-DD, e.g. after switching outlet); never a future one.
   const [businessDate, setBusinessDate] = useState(() => initialBusinessDate(location.search, businessTodayKey()));
+  // A new ?date= while this form is already open (e.g. a "No DSR" day picked in the header bell) moves the form to that date.
+  const linkedDate = editing ? '' : new URLSearchParams(location.search).get('date') || '';
+  useEffect(() => {
+    if (linkedDate) setBusinessDate(initialBusinessDate(location.search, businessTodayKey()));
+  }, [linkedDate]);
   const [revenue, setRevenue] = useState({});
   const [collections, setCollections] = useState({}); // { modeKey: amount text }: a blank or missing amount is not sent
+  const [collectionRemarks, setCollectionRemarks] = useState({}); // { modeKey: remark text }: only for a box mode that takes one (Other Adjustment)
   const [collectionView, setCollectionView] = useState(null); // null = every mode; otherwise the fixed list of modes shown
   const [adjustmentAccounts, setAdjustmentAccounts] = useState(null); // current Tips / Rounding Off accounts, which the next save copies into the DSR
   const [collectionOptions, setCollectionOptions] = useState([]); // what the server says can be newly selected: active Collection Master modes of this DSR's template
@@ -137,7 +145,6 @@ const DSREntry = () => {
   const [hasVariation, setHasVariation] = useState(false);
   const [variationRemarks, setVariationRemarks] = useState('');
   const [finalRemarks, setFinalRemarks] = useState('');
-  const [wbs, setWbs] = useState(''); // the DSR's WBS: the outlet's WBS on a new DSR, the saved value when editing
   const [documents, setDocuments] = useState([]); // uploaded attachment rows (already linked when editing)
 
   // Every edit marks the form as changed, so leaving the page (reload, close tab, Cancel) asks first.
@@ -154,6 +161,14 @@ const DSREntry = () => {
         if (editing) {
           const res = await API.get(`/dsr/${id}`);
           const { record, details, attachments, collectionOptions: options } = res.data.data;
+          if (isNoDsr(record)) {
+            // A No DSR declaration: no template, lines or documents; its own page (NoDsrDeclarationPage) shows it.
+            setExisting(res.data.data);
+            existingRef.current = res.data.data;
+            setBusinessDate(isoDay(record.businessDate));
+            setDirty(false);
+            return;
+          }
           // Every status loads: SAVED / SENT_BACK are edited, SUBMITTED / POSTED are shown in display mode (read-only). Always the server's values.
           setExisting(res.data.data);
           existingRef.current = res.data.data;
@@ -164,6 +179,7 @@ const DSREntry = () => {
           setRevenue(Object.fromEntries(details.map((d) => [d.revenueCode, String(d.amount)])));
           const savedAmounts = Object.fromEntries((record.collections || []).map((c) => [c.modeKey, String(c.amount)]));
           setCollections(savedAmounts);
+          setCollectionRemarks(Object.fromEntries((record.collections || []).filter((c) => c.remark).map((c) => [c.modeKey, c.remark])));
           setCollectionView(initialCollectionView(gridCollectionRows(collectionRows(options, record.collections)), savedAmounts));
           setTips(record.tips ? String(record.tips) : '');
           setDiscounts(record.discountsComplimentary ? String(record.discountsComplimentary) : '');
@@ -171,7 +187,6 @@ const DSREntry = () => {
           setHasVariation(record.hasVariation);
           setVariationRemarks(record.variationRemarks || '');
           setFinalRemarks(record.finalRemarks || '');
-          setWbs(record.outletWbs || '');
           setDocuments(attachments);
           setCollectionOptions(options || []);
           setAdjustmentAccounts(res.data.data.adjustmentAccounts || null);
@@ -180,7 +195,6 @@ const DSREntry = () => {
             setLoading(false);
             return;
           }
-          setWbs(selectedOutlet.wbs || '');
           layoutData = (await API.get(`/dsr/layout/${selectedOutlet._id}`)).data.data;
           setCollectionOptions(layoutData.collectionOptions || []);
           setAdjustmentAccounts(layoutData.adjustmentAccounts || null);
@@ -244,6 +258,24 @@ const DSREntry = () => {
     if (String(selectedOutlet._id) !== String(outletId)) navigate(`/outlet/dsr/new?date=${isoDay(existing.record.businessDate)}`);
   }, [selectedOutlet?._id]);
 
+  // On an opened DSR the date field is navigation: another date opens that day's DSR (or an empty new form). This DSR's date never changes.
+  const goToDate = async (picked) => {
+    const target = dateNavigationTarget(picked, businessDate, businessTodayKey());
+    if (!target) return;
+    if (dirtyRef.current) {
+      const ok = await notify.confirm({
+        title: "Open that day's DSR?",
+        message: 'The changes you made to this DSR have not been saved and will be discarded.',
+        confirmLabel: 'Open that day',
+        cancelLabel: 'Keep editing',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setDirty(false);
+    navigate(target);
+  };
+
   const openFound = async () => {
     if (!found) return;
     if (dirtyRef.current) {
@@ -285,7 +317,8 @@ const DSREntry = () => {
     // A missing / unknown / inactive Tax Code is reported in `taxProblems` instead of being treated as 0%.
     const { taxByHead, problems: taxProblems } = previewTax(heads, revenue, taxMap);
     const totalTax = Object.values(taxByHead).reduce((s, v) => s + v, 0);
-    const totalCollection = collectionLines.reduce((s, m) => s + toNumber(collections[m.key]), 0);
+    // Only the normal collection modes: the adjustment box (Advance, Advance Adjust, Credit Sale included) is never part of Total Collection.
+    const totalCollection = countedCollectionTotal(collectionLines.map((m) => m.key), (k) => toNumber(collections[k]));
     const gross = round2(net + totalTax);
     return {
       net: round2(net), taxByHead, taxProblems, totalTax: round2(totalTax), gross,
@@ -326,12 +359,18 @@ const DSREntry = () => {
     collectionCodes: [...collectionLines.map((m) => m.key), ...(readOnly ? (layout.layout?.collectionModes || []).map((m) => m.key) : [])],
     saved: { excessShortAmount: existing?.record?.excessShortAmount, roundingOffAmount: existing?.record?.roundingOffAmount },
   }) : [];
+  // The live value of each box field: the same form state its input shows.
+  const boxValueOf = (f) => (f.kind === 'collection' ? collections[f.code] : f.kind === 'manual' ? adjustments[f.id] : f.id === 'tips' ? tips : discounts);
+  // Display mode (a submitted / posted DSR) lists only the fields with an amount, like the read-only DSR view (lib/adjustmentBox shownBoxFields); none hides
+  // the box. Editing always shows every field.
+  const boxShown = readOnly ? boxFields.filter((f) => { const n = Number(boxValueOf(f) || 0); return Number.isFinite(n) && n !== 0; }) : boxFields;
   const gridLines = gridCollectionRows(collectionLines);
-  const boxCollectionLabels = boxFields.filter((f) => f.kind === 'collection').map((f) => f.label);
   const today = businessTodayKey(); // re-read on every render, so a form left open past midnight IST moves on with the day
   const rules = {
     businessDate, today, outletId, taxProblems: calc.taxProblems, hasVariation, variationRemarks, revenueDocuments: revenueDocumentCount(documents), required,
     adjustments: shownAdjustments.map((a) => ({ key: a.key, label: a.label, value: adjustments[a.key] })),
+    nonNegative: boxFields.filter((f) => f.kind === 'collection' && !f.signed).map((f) => ({ key: `col-${f.code}`, label: f.label, value: collections[f.code] })),
+    boxIssues: boxFieldIssues(boxFields.filter((f) => f.kind === 'collection'), (f) => collections[f.code], (f) => collectionRemarks[f.code]),
     existing: editing ? null : found, // a NEW form cannot save a second DSR for an outlet + date that already has one
   };
   const issues = attempt ? entryIssues({ ...rules, forSubmit: attempt === 'submit' }) : [];
@@ -340,21 +379,24 @@ const DSREntry = () => {
   const dateError = issueOf('businessDate') || (isFutureDateKey(businessDate, today) ? FUTURE_DATE_MESSAGE : undefined)
     || (!editing && found ? existingDsrMessage(found.status) : undefined);
   const checklist = submitChecklist(rules);
-  const variationLen = variationRemarks.trim().length;
 
   const payload = () => ({
     businessDate,
     hasVariation,
     variationRemarks: hasVariation ? variationRemarks.trim() : '',
     finalRemarks: finalRemarks.trim(),
-    outletWbs: wbs.trim(), // blank clears it
     // Revenue Document Reference(s) and Collection Number are never sent: they are system-generated (the server ignores them anyway).
     revenue: heads
       .filter((h) => revenue[h.revenueCode] !== undefined && revenue[h.revenueCode] !== '')
       .map((h) => ({ revenueCode: h.revenueCode, amount: toNumber(revenue[h.revenueCode]) })),
     collections: collectionLines
       .filter((m) => collections[m.key] !== undefined && collections[m.key] !== '')
-      .map((m) => ({ modeKey: m.key, amount: toNumber(collections[m.key]) })),
+      .map((m) => {
+        const f = ADJUSTMENT_BOX.fields.find((x) => x.code === m.key);
+        // Other Adjustment: signed, with its remark
+        if (f?.signed) return { modeKey: m.key, amount: signedAmountValue(collections[m.key]), ...(f.remark ? { remark: String(collectionRemarks[m.key] || '').trim() } : {}) };
+        return { modeKey: m.key, amount: toNumber(collections[m.key]) };
+      }),
     tips: toNumber(tips),
     discountsComplimentary: toNumber(discounts),
     // Sent only for the sections this DSR shows; a section that is not shown keeps what is saved (the server never accepts an amount its template turns off).
@@ -577,6 +619,20 @@ const DSREntry = () => {
   };
 
   if (loading) return <LoadingState text="Loading DSR form…" className="py-24" />;
+  if (editing && existing && isNoDsr(existing.record)) {
+    return (
+      <NoDsrDeclarationPage
+        key={existing.record.updatedAt}
+        data={existing}
+        canWrite={canSubmit}
+        exitTo={exitLink(canList)}
+        exitLabel={exitLabel(canList)}
+        justDeclared={location.state?.declared}
+        onChanged={(declared) => navigate(location.pathname, { replace: true, state: declared ? { declared } : {} })}
+        onDiscarded={(date) => navigate(`/outlet/dsr/new?date=${date}`, { replace: true })}
+      />
+    );
+  }
   if (!editing && !selectedOutlet) {
     return <div className="card p-6 text-body text-slate-600">No outlet is assigned to your account. Ask an administrator to assign one.</div>;
   }
@@ -604,6 +660,24 @@ const DSREntry = () => {
     ? (location.state.submitted === 'resubmitted' ? RESUBMITTED_MESSAGE : SUBMITTED_MESSAGE) : null;
   const existingNote = editing && existing && location.state?.existing && !submittedNote ? existingDsrMessage(existing.record.status) : null;
   const submitLabel = resubmitting ? 'Resubmit' : 'Submit';
+  // No DSR for this day: record the reason instead of filling the form (only a date that has no DSR or declaration yet). Shown at the right of the
+  // "Date and references" heading row.
+  const markNoDsr = !editing && hasPermission('DSR_CREATE') && !found && isDateKey(businessDate) && !dateError && selectedOutlet && (
+    <MarkNoDsrButton
+      outletId={selectedOutlet._id}
+      outletName={outletName}
+      businessDate={businessDate}
+      disabled={busy}
+      confirmDiscard={() => (!dirtyRef.current ? Promise.resolve(true) : notify.confirm({
+        title: 'Discard the entries on this form?',
+        message: 'Marking the day as No DSR discards what you entered on this form.',
+        confirmLabel: 'Discard and continue',
+        cancelLabel: 'Keep editing',
+        danger: true,
+      }))}
+      onDeclared={(rec) => { setDirty(false); navigate(`/outlet/dsr/${rec._id}/edit`, { replace: true, state: { declared: 'submitted' } }); }}
+    />
+  );
   let step = 0;
   const next = () => { step += 1; return step; };
 
@@ -621,32 +695,33 @@ const DSREntry = () => {
   );
 
   return (
-    <div className="space-y-5">
-      <header className="space-y-3">
-        <button type="button" onClick={cancel} className="inline-flex items-center gap-1.5 rounded text-helper font-semibold text-slate-600 hover:text-slate-900">
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {exitLabel(canList)}
+    <div className="-mt-1 space-y-5 sm:-mt-2 lg:-mt-4">
+      {/* Header: a small muted back link on its own line, the title (+ date / status) below it, then outlet · template on one muted line.
+          -mb-1: 16 px to the first card (the page's space-y-5 less 4 px). */}
+      <header className="-mb-1">
+        <button type="button" onClick={cancel} className="flex w-fit items-center gap-1 rounded text-helper font-medium text-slate-500 hover:text-slate-800">
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> {exitLabel(canList)}
         </button>
-        <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
-          <div className="min-w-0">
-            <h1 className="text-page text-slate-900">{title}</h1>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-body text-slate-600">
-              <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-semibold text-slate-800" title={outletFull}>
-                <Store className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" /><span className="truncate">{outletName}</span>
-              </span>
-              {editing && <span className="text-slate-500">{fmtDate(existing.record.businessDate)}</span>}
-              {existing && <StatusBadge status={existing.record.status} />}
-              <ProvisionalBadge outlet={outletObj} />
-            </div>
-            <p className="mt-1 text-helper text-slate-500">Template {layout.templateName || layout.templateCode} · v{layout.version}</p>
-          </div>
-          {readOnly ? (
-            <div className="flex flex-wrap items-center gap-2.5 md:justify-end">
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <h1 className="text-[1.375rem] leading-7 text-slate-900">{title}</h1>
+          {editing && <span className="text-body text-slate-500">{fmtDate(existing.record.businessDate)}</span>}
+          {existing && <StatusBadge status={existing.record.status} />}
+          <ProvisionalBadge outlet={outletObj} />
+          {readOnly && (
+            // md:-my-1: the 36 px New DSR button does not make the 28 px title row taller
+            <div className="flex flex-wrap items-center gap-2.5 md:-my-1 md:ml-auto">
               <span className="inline-flex items-center gap-1.5 text-helper text-slate-500"><Lock className="h-3.5 w-3.5" aria-hidden="true" /> Display only · cannot be edited</span>
               {hasPermission('DSR_CREATE') && <Link to="/outlet/dsr/new" className="btn-primary"><Plus className="h-4 w-4" aria-hidden="true" /> New DSR</Link>}
             </div>
-          ) : (
-            <p className="text-helper text-slate-500 md:text-right"><span className="text-rose-600" aria-hidden="true">*</span> Required · amounts exclude tax</p>
           )}
+        </div>
+        <div className="mt-1.5 flex flex-col gap-x-4 gap-y-0.5 text-helper text-slate-500 md:flex-row md:items-center md:justify-between">
+          <p className="flex min-w-0 items-center gap-1.5">
+            <Store className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+            <span className="truncate font-medium text-slate-700" title={outletFull}>{outletName}</span>
+            <span className="shrink-0">· Template {layout.templateName || layout.templateCode} · v{layout.version}</span>
+          </p>
+          {!readOnly && <p className="shrink-0"><span className="text-rose-600" aria-hidden="true">*</span> Required · amounts exclude tax</p>}
         </div>
       </header>
 
@@ -724,39 +799,28 @@ const DSREntry = () => {
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-5">
-          <Section step={next()} id="sec-ident" locked={readOnly} title="Date and references" hint="One DSR per outlet per business date.">
+          <Section step={next()} id="sec-ident" title="Date and references" hint="One DSR per outlet per business date." aside={markNoDsr}>
+            {/* The three columns line up: label, a 44 px input (h-11 also on the date input, which Chrome draws 2 px taller), one-line helper */}
             <div className="grid gap-4 md:grid-cols-3">
               <div>
                 <label className="label" htmlFor="bd">Business date <Required /></label>
                 <input
                   id="bd"
                   type="date"
-                  className={`input ${invalidCls(dateError)}`}
+                  className={`input h-11 ${invalidCls(dateError)}`}
                   value={businessDate}
                   max={today}
-                  disabled={editing}
-                  // Choosing a date is not an entry to protect: it only picks which DSR this is (the lookup then opens an existing one).
-                  onChange={(e) => setBusinessDate(e.target.value)}
+                  // Choosing a date is not an entry to protect: it only picks which DSR this is (the lookup then opens an existing one). On an opened
+                  // DSR it navigates to that day instead; the opened DSR's own date is never changed. Not locked in display mode (sec-ident is not).
+                  onChange={(e) => (editing ? goToDate(e.target.value) : setBusinessDate(e.target.value))}
                   aria-invalid={Boolean(dateError)}
                   aria-describedby="bd-help"
                 />
                 {dateError ? <FieldError id="bd-help">{dateError}</FieldError> : (
-                  <p id="bd-help" className="mt-1 text-caption text-slate-500">{editing ? 'Fixed once the DSR is saved.' : 'Today or an earlier trading day (India time).'}</p>
+                  <p id="bd-help" className="mt-1 text-caption text-slate-500">{editing ? DATE_PICK_HINT : 'Today or an earlier trading day (India time).'}</p>
                 )}
               </div>
-              {/* Editable on create, on a draft and after a send-back (the form only opens in those states). Starts with the outlet's WBS. */}
-              <div>
-                <label className="label" htmlFor="wbs">WBS</label>
-                <input
-                  id="wbs"
-                  className="input"
-                  value={wbs}
-                  maxLength={WBS_MAX}
-                  onChange={(e) => edit(setWbs)(e.target.value)}
-                  aria-describedby="wbs-help"
-                />
-                <p id="wbs-help" className="mt-1 text-caption text-slate-500">{WBS_HINT}</p>
-              </div>
+              {/* No WBS field: the DSR's WBS is copied from the outlet by the server (shown in the header and the DSR view, never entered here). */}
               {/* Revenue Document Reference(s) first, then Collection Number. Both are system-generated and read-only from the start, also while
                   blank (on create, draft, edit and after a send-back): no change handler, never sent. readOnly (not disabled) keeps them selectable
                   and copyable. A DSR can have several Revenue Document References (one read-only box each) and exactly one Collection Number. */}
@@ -847,7 +911,7 @@ const DSREntry = () => {
             id="sec-collection"
             locked={readOnly}
             title="Collection"
-            hint={`Enter an amount for each way the day's revenue was collected. Leave the rest blank.${boxCollectionLabels.length ? ` Total collection also counts ${boxCollectionLabels.join(', ')}, entered in ${ADJUSTMENT_BOX.title}.` : ''}`}
+            hint="Enter an amount for each way the day's revenue was collected. Leave the rest blank."
           >
             <CollectionEntry
               rows={gridLines}
@@ -864,13 +928,13 @@ const DSREntry = () => {
             />
           </Section>
 
-          {/* One box: Manual Excess / Short, Rounding Off, Tips, Discounts / Complimentary, Advance, Advance Adjust, Credit Sale (each only where the template
-              shows it). Hidden when none is shown. */}
-          {boxFields.length > 0 && (
-            <Section step={next()} id="sec-adjustments" locked={readOnly} title={ADJUSTMENT_BOX.title} hint={boxHint(boxFields)}>
+          {/* One box: Manual Excess / Short, Rounding Off, Tips, Discounts / Complimentary, Advance, Advance Adjust, Credit Sale, Credit Sale Adjustment, Other Adjustment (each only where the template
+              shows it; in display mode only those with an amount). Hidden when none is shown. */}
+          {boxShown.length > 0 && (
+            <Section step={next()} id="sec-adjustments" locked={readOnly} title={ADJUSTMENT_BOX.title} hint={boxHint(boxShown)}>
               <AdjustmentBoxFields
-                fields={boxFields}
-                valueOf={(f) => (f.kind === 'collection' ? collections[f.code] : f.kind === 'manual' ? adjustments[f.id] : f.id === 'tips' ? tips : discounts)}
+                fields={boxShown}
+                valueOf={boxValueOf}
                 onChange={(f, v) => {
                   setDirty(true);
                   if (f.kind === 'collection') setCollections((c) => ({ ...c, [f.code]: v }));
@@ -880,10 +944,22 @@ const DSREntry = () => {
                 }}
                 // A format error shows as soon as the text is invalid (not only after Save), so a mistyped amount is never mistaken for 0.
                 errorOf={(f) => {
+                  if (f.kind === 'collection') {
+                    if (f.signed) {
+                      const live = signedCollectionProblem(f, collections[f.code]);
+                      return issueOf(`col-${f.code}`) || (live ? `${live}.` : undefined);
+                    }
+                    const negative = nonNegativeProblem(collections[f.code], f.label);
+                    return negative ? `${negative}.` : undefined;
+                  }
                   if (f.kind !== 'manual') return undefined;
                   const live = signedAmountProblem(adjustments[f.id], f.label);
                   return issueOf(f.id) || (live ? `${live}.` : undefined);
                 }}
+                remarkOf={(f) => collectionRemarks[f.code] ?? ''}
+                onRemarkChange={(f, v) => { setDirty(true); setCollectionRemarks((r) => ({ ...r, [f.code]: v })); }}
+                // Shown after Save / Submit was tried (or once the remark is too long), like the other required fields.
+                remarkErrorOf={(f) => issueOf(`col-${f.code}-remark`) || (String(collectionRemarks[f.code] || '').trim().length > f.remark.max ? `${remarkProblem(f, collections[f.code], collectionRemarks[f.code])}.` : undefined)}
                 notOffered={(f) => f.kind === 'collection' && collectionLines.some((m) => m.key === f.code && !m.selectable)}
                 // Tips / Rounding Off: a saved read-only DSR shows its own copy; an editable one shows what the next save will copy.
                 accountOf={(f) => (readOnly ? recordAccount(existing?.record, f) : mappingAccount(adjustmentAccounts, f))}
@@ -975,14 +1051,10 @@ const DSREntry = () => {
                     value={variationRemarks}
                     onChange={(e) => edit(setVariationRemarks)(e.target.value)}
                     aria-invalid={Boolean(issueOf('variationRemarks'))}
-                    aria-describedby="vr-help"
+                    aria-describedby={issueOf('variationRemarks') ? 'vr-err' : undefined}
                     placeholder="Explain the variation"
                   />
-                  <p id="vr-help" className={`mt-1 text-caption ${issueOf('variationRemarks') ? 'font-medium text-rose-700' : variationLen < VARIATION_MIN ? 'text-slate-600' : 'text-slate-500'}`}>
-                    {variationLen < VARIATION_MIN
-                      ? `${VARIATION_MIN - variationLen} more character${VARIATION_MIN - variationLen === 1 ? '' : 's'} needed (minimum ${VARIATION_MIN}).`
-                      : `${variationLen} characters.`}
-                  </p>
+                  <FieldError id="vr-err">{issueOf('variationRemarks')}</FieldError>
                 </div>
               )}
               {cfgFinal.visible && (
@@ -999,7 +1071,7 @@ const DSREntry = () => {
         </div>
 
         {/* Summary: sticky beside the form on wide screens; below it on smaller ones (the bottom bar keeps Save / Submit in reach) */}
-        <aside className="space-y-4 xl:sticky xl:top-24 xl:self-start" aria-label="DSR summary">
+        <aside className="space-y-4 xl:sticky xl:-top-1 xl:self-start" aria-label="DSR summary">
           <div className="card p-5">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-card font-semibold text-slate-900">Summary</h2>
@@ -1038,7 +1110,7 @@ const DSREntry = () => {
 
       {/* Below xl: actions stay in reach at the bottom of the screen (not in display mode) */}
       {!readOnly && (
-      <div className="sticky bottom-0 z-10 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 xl:hidden">
+      <div className="sticky bottom-0 z-10 -mx-4 border-t lg:-bottom-8 border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 xl:hidden">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="min-w-0 flex-1 text-helper text-slate-500">
             Gross <span className="font-semibold tabular-nums text-slate-900">{num(figures.gross)}</span>

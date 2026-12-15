@@ -8,7 +8,7 @@ const admin = { roleCode: 'ADMIN' };
 const adminCan = (p) => roleHasPermission(admin, p);
 const none = () => false;
 const kpi = {
-  saved: 2, submitted: 5, sentBack: 1, posted: 40,
+  saved: 2, submitted: 5, locked: 3, partiallyPosted: 1, sentBack: 1, posted: 40,
   missingDays: 3, missingOutlets: 2,
   checkerReviewPending: 4, checkerReviewOldestDays: 2,
   makerCorrectionPending: 1, makerCorrectionOldestDays: 0,
@@ -58,7 +58,7 @@ test('a tile is not clickable when the user cannot open its destination', () => 
 
 test('status rows open the DSR List filtered by status and add up to the all-time total', () => {
   const rows = statusRows(kpi, adminCan);
-  assert.deepStrictEqual(rows.map((r) => r.to), ['/outlet/dsr?status=SAVED', '/outlet/dsr?status=SUBMITTED', '/outlet/dsr?status=SENT_BACK', '/outlet/dsr?status=POSTED']);
+  assert.deepStrictEqual(rows.map((r) => r.to), ['/outlet/dsr?status=SAVED', '/outlet/dsr?status=SUBMITTED', '/outlet/dsr?status=LOCKED', '/outlet/dsr?status=PARTIALLY_POSTED', '/outlet/dsr?status=SENT_BACK', '/outlet/dsr?status=POSTED']);
   assert.strictEqual(totalDsrs(kpi), rows.reduce((s, r) => s + r.value, 0));
   assert.strictEqual(totalDsrs(null), 0);
 });
@@ -76,13 +76,13 @@ test('report shortcuts point at existing report tabs', () => {
 });
 
 test('status shares: exact fractions for the bar, whole percentages that add up to 100', () => {
-  const rows = withShares(statusRows(kpi, adminCan)); // 2 / 5 / 1 / 40 of 48
+  const rows = withShares(statusRows(kpi, adminCan)); // 2 / 5 / 3 / 1 / 1 / 40 of 52
   assert.strictEqual(rows.reduce((s, r) => s + r.percent, 0), 100);
   assert.ok(Math.abs(rows.reduce((s, r) => s + r.fraction, 0) - 1) < 1e-9);
   const eighths = withShares([{ value: 2 }, { value: 1 }, { value: 1 }, { value: 4 }]); // 25 / 12.5 / 12.5 / 50
   assert.strictEqual(eighths.reduce((s, r) => s + r.percent, 0), 100);
-  assert.deepStrictEqual(withShares(statusRows({ saved: 0, submitted: 0, sentBack: 0, posted: 0 }, adminCan)).map((r) => r.percent), [0, 0, 0, 0]);
-  assert.deepStrictEqual(withShares(statusRows(null, adminCan)).map((r) => r.percent), [0, 0, 0, 0], 'no data never invents a share');
+  assert.deepStrictEqual(withShares(statusRows({ saved: 0, submitted: 0, sentBack: 0, posted: 0 }, adminCan)).map((r) => r.percent), [0, 0, 0, 0, 0, 0]);
+  assert.deepStrictEqual(withShares(statusRows(null, adminCan)).map((r) => r.percent), [0, 0, 0, 0, 0, 0], 'no data never invents a share');
 });
 
 test('tile state: zero is all clear, a missing figure is unknown (never a false all-clear)', () => {
