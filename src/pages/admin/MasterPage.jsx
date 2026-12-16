@@ -13,7 +13,8 @@ import ItemPicker from '../../components/ItemPicker';
 import CollectionGlMapping from '../../components/CollectionGlMapping';
 import CollectionCustomerMapping from '../../components/CollectionCustomerMapping';
 import CodePicker from '../../components/CodePicker';
-import { POST_TO_OUTLET_HINT, postingFormProblem, postingTargetText } from '../../lib/postingTarget';
+import { POST_TO_OUTLET_HINT, INCOMPLETE_MESSAGE, modeFormProblem, postingTargetText, incompleteBannerText } from '../../lib/postingTarget';
+import IncompleteBadge from '../../components/IncompleteBadge';
 import AdjustmentMappings from '../../components/AdjustmentMappings';
 import { mappingProblems, mappingsEqual, mappingChangeCount, mappingRows, mappingSummary, rowErrorMap } from '../../lib/collectionGl';
 import {
@@ -179,13 +180,14 @@ const masterConfigs = {
       // Where SAP gets this mode's amount ("Post to outlet customer", 2026-12-15, lib/postingTarget.js): ticked = the outlet's customer (GL / Customer hidden, not
       // used); not ticked = either the GL account or the customer, never both. Independent of the Revenue Head mappings; nothing is copied either way.
       { title: 'Posting to SAP', description: 'Kept separately from the Revenue Head mappings. Only active values can be selected.', fields: [
-        { name: 'postToOutletCustomer', label: 'Post to outlet customer', type: 'checkbox', wide: true, hint: POST_TO_OUTLET_HINT, serverMatch: /^Post to outlet customer/ },
+        { name: 'postToOutletCustomer', label: 'Post to outlet customer', type: 'checkbox', wide: true, hint: POST_TO_OUTLET_HINT, serverMatch: /^Post to outlet customer|^Tick 'Post to outlet customer'/ },
         { name: 'glCode', label: 'GL account', type: 'picker', options: 'gls', noun: 'GL account', hint: 'From the GL Master. Fill either GL or Customer.', hiddenWhen: (d) => d.postToOutletCustomer === true, serverMatch: /^GL Code \[/ },
         { name: 'customerCode', label: 'Customer', type: 'picker', options: 'customers', noun: 'customer', hint: 'From the Customer Master. Fill either Customer or GL.', hiddenWhen: (d) => d.postToOutletCustomer === true, serverMatch: /^Customer Code \[|^Fill either Customer or GL/ },
       ] },
     ],
-    // Checked on save next to the Customer field (the server refuses it too).
-    formCheck: (d) => { const message = postingFormProblem(d); return message ? { field: 'customerCode', message } : null; },
+    // Checked on save (the server refuses the same): a new mode, or one whose tick / GL / Customer changes, needs the tick or exactly one of Customer / GL. A name or
+    // status edit of an old mode with nothing set is never refused.
+    formCheck: (d, record) => modeFormProblem(d, record),
   },
   customers: {
     title: 'Customer Master',
@@ -313,7 +315,14 @@ const columnsFor = (type, lookups) => {
     case 'item-masters':
       return [code('itemCode', 'Item code'), name('itemName', 'Item name')];
     case 'collection-modes':
-      return [code('collectionCode', 'Collection code'), name('collectionName', 'Collection name'),
+      return [code('collectionCode', 'Collection code'),
+        // An old mode with nothing set (no tick, Customer or GL): a red badge under its name until it is filled.
+        { ...name('collectionName', 'Collection name'), cell: (r) => (
+          <>
+            <span className="font-medium text-slate-900">{orDash(r.collectionName)}</span>
+            {r.incomplete === true && <div className="mt-1"><IncompleteBadge /></div>}
+          </>
+        ) },
         { header: 'GL account', sortKey: 'glCode', sortLabel: 'GL code', wrap: true, className: 'hidden md:table-cell min-w-[9rem]', cell: (r) => <LinkedCell code={r.glCode} record={r.gl} nameKey="glName" missing="Not in GL Master" /> },
         { header: 'Customer', sortKey: 'customerCode', sortLabel: 'customer code', wrap: true, className: 'hidden md:table-cell min-w-[9rem]', cell: (r) => <LinkedCell code={r.customerCode} record={r.customer} nameKey="customerName" missing="Not in Customer Master" /> },
         { header: 'Post to outlet customer', className: 'hidden md:table-cell whitespace-nowrap', cell: (r) => (r.postToOutletCustomer === true
@@ -346,7 +355,11 @@ const MasterPage = ({ type = 'outlets' }) => {
   const canDelete = hasPermission(statusPermission(type, prefix));
   const canWrite = canCreate || canUpdate;
 
-  const list = usePagedList(`/${type}`, { limit: MASTER_PAGE_SIZES[0] });
+  // Collection Master "Show incomplete only": the modes with nothing set (the server's ?incomplete=true); the list's response also carries their count (banner).
+  const [incompleteOnly, setIncompleteOnly] = useState(false);
+  const incompleteFilter = type === 'collection-modes' && incompleteOnly ? { incomplete: 'true' } : {};
+  const list = usePagedList(`/${type}`, { limit: MASTER_PAGE_SIZES[0], baseParams: incompleteFilter });
+  const incompleteCount = type === 'collection-modes' ? Number(list.extra.incompleteCount) || 0 : 0;
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [formData, setFormData] = useState({});
@@ -528,7 +541,7 @@ const MasterPage = ({ type = 'outlets' }) => {
     if (submittingRef.current || formConflict) return; // one save at a time, even on a double click / double Enter
     setFormError('');
     const errors = validateFields(formFields.filter((f) => !f.hiddenWhen?.(formData)), formData);
-    const formProblem = config.formCheck?.(formData);
+    const formProblem = config.formCheck?.(formData, editingRecord);
     if (formProblem && !errors[formProblem.field]) errors[formProblem.field] = formProblem.message;
     setFieldErrors(errors);
     const firstInvalid = formFields.find((f) => errors[f.name]);
@@ -669,8 +682,8 @@ const MasterPage = ({ type = 'outlets' }) => {
       : []),
   ];
 
-  const filtered = emptyKind({ search: list.search, status: list.status }) === 'filtered';
-  const clearFilters = () => { list.setSearch(''); list.setStatus(''); };
+  const filtered = emptyKind({ search: list.search, status: list.status }) === 'filtered' || Boolean(incompleteFilter.incomplete);
+  const clearFilters = () => { list.setSearch(''); list.setStatus(''); setIncompleteOnly(false); };
   const addLabel = `Add ${config.singular}`;
 
   const renderControl = (field, props) => {
@@ -815,10 +828,18 @@ const MasterPage = ({ type = 'outlets' }) => {
         title={config.title}
         subtitle={config.subtitle}
         actions={<>
-          <ExportButton path={`/${type}`} filters={{ search: list.search, status: list.status, sort: list.sort }} fallbackName={`${config.title.replace(/\s+/g, '_')}.xlsx`} />
+          <ExportButton path={`/${type}`} filters={{ search: list.search, status: list.status, sort: list.sort, ...incompleteFilter }} fallbackName={`${config.title.replace(/\s+/g, '_')}.xlsx`} />
           {canCreate && <button type="button" className="btn-primary" onClick={handleOpenCreate}><Plus className="h-4 w-4" aria-hidden="true" /> {addLabel}</button>}
         </>}
       />
+
+      {/* Collection Master: old modes with nothing set (no tick, Customer or GL). They stay usable in DSR entry; a DSR that uses one cannot be posted to SAP. */}
+      {incompleteCount > 0 && (
+        <Notice tone="warning" title={incompleteBannerText(incompleteCount)}>
+          {INCOMPLETE_MESSAGE} They can still be used in DSR entry, but a DSR that uses one cannot be posted to SAP.
+          {!incompleteOnly && <> <button type="button" className="font-semibold underline" onClick={() => setIncompleteOnly(true)}>Show incomplete only</button></>}
+        </Notice>
+      )}
 
       <section className="card overflow-hidden" aria-label={config.title}>
         <ListToolbar
@@ -829,9 +850,17 @@ const MasterPage = ({ type = 'outlets' }) => {
           status={list.status}
           onStatus={list.setStatus}
           onClear={clearFilters}
+          filtered={filtered}
           total={list.error ? undefined : list.pagination.total}
           loading={list.loading && list.records.length === 0}
-        />
+        >
+          {type === 'collection-modes' && (
+            <label className="inline-flex items-center gap-2 text-helper text-slate-700">
+              <input type="checkbox" className="h-4 w-4" checked={incompleteOnly} onChange={(e) => setIncompleteOnly(e.target.checked)} />
+              Show incomplete only
+            </label>
+          )}
+        </ListToolbar>
         <DataTable
           className=""
           scrollClassName="min-h-[16rem] md:max-h-[calc(100vh-17rem)]"
@@ -851,7 +880,7 @@ const MasterPage = ({ type = 'outlets' }) => {
         />
       </section>
 
-      {/* Excess / Short and Rounding Off: exactly one GL or customer each, company-wide; kept apart from the collection modes themselves. */}
+      {/* Excess / Short, Rounding Off and Tips: company-wide, kept apart from the collection modes themselves; an incomplete one shows its own badge. */}
       {type === 'collection-modes' && <AdjustmentMappings />}
 
       <Modal

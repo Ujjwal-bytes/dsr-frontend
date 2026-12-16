@@ -18,6 +18,7 @@ import VerificationQueue from './pages/checker/VerificationQueue';
 import ReportsPage from './pages/reports/ReportsPage';
 import AuditLog from './pages/admin/AuditLog';
 import SapPostings from './pages/admin/SapPostings';
+import EmailLog from './pages/admin/EmailLog';
 import RolesPage from './pages/admin/RolesPage';
 import { canUseVerificationQueue } from './lib/access';
 
@@ -56,6 +57,9 @@ const ProtectedLayout = ({ requiredPermission }) => {
         <Route path="/admin/audit" element={<Guard allowed={hasPermission('AUDIT_READ')}><AuditLog /></Guard>} />
         {/* Same rule as the sidebar link and GET /api/sap-postings: SAP_READ, an Admin-only permission. */}
         <Route path="/admin/sap-postings" element={<Guard allowed={hasPermission('SAP_READ')}><SapPostings /></Guard>} />
+        {/* Admin only (role), the same rule as GET /api/email-logs. Only while email is on in the backend .env (user.features.emailLog):
+            otherwise the route does not exist, so the address is handled like any unknown page. */}
+        {user.features?.emailLog && <Route path="/admin/email-log" element={<Guard allowed={isAdmin}><EmailLog /></Guard>} />}
         <Route path="/admin/templates" element={<Guard allowed={adminArea && hasPermission('TEMPLATE_READ')}><TemplateManager /></Guard>} />
         <Route path="/admin/locations" element={master('locations', 'LOCATION_READ')} />
         <Route path="/admin/brands" element={master('brands', 'BRAND_READ')} />

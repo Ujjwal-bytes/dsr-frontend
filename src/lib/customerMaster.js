@@ -2,6 +2,8 @@
 // what the forms offer and how they read.
 //   options:  [{ code, name, status }]  (customers: customerCode / customerName, GL accounts: glCode / glName, normalised by asOptions)
 
+import { INCOMPLETE_MESSAGE } from './postingTarget.js';
+
 const MAX_AMOUNT = 1e12;
 
 // Customer Master form checks, the same rules as the schema (backend models/Customer.js). Error message or null.
@@ -107,18 +109,19 @@ export const glRowErrors = (errors = []) => (Array.isArray(errors) ? errors : []
 
 // ---- Excess / Short, Rounding Off and Tips mapping (Collection Master) ------------------------------------------------------------------------------------------
 // One company-wide mapping per adjustment, saved separately. "Post to outlet customer" (2026-12-15, lib/postingTarget.js): ticked = the outlet's customer, no GL /
-// customer; not ticked = a GL account, a customer, or "Not set" (saved, but a DSR that needs it cannot be posted). Never both.
-// draft: { postToOutletCustomer, linkType: 'GL' | 'CUSTOMER' | 'NONE' | '', glCode, customerCode }. Both codes are kept while editing, so switching the type back
-// restores the earlier choice; only the chosen one is sent.
+// customer; not ticked = a GL account or a customer, never both. Excess / Short and Rounding Off cannot be saved with nothing set (INCOMPLETE_MESSAGE); one saved
+// that way earlier stays as it is and shows as incomplete. Tips is not sent to SAP: it is a GL account or "Not set", never a customer.
+// draft: { postToOutletCustomer, linkType: 'GL' | 'CUSTOMER' | 'NONE' (Tips only) | '', glCode, customerCode }. Both codes are kept while editing, so switching
+// the type back restores the earlier choice; only the chosen one is sent.
 export const LINK_TYPES = [{ value: 'GL', label: 'GL account' }, { value: 'CUSTOMER', label: 'Customer' }, { value: 'NONE', label: 'Not set' }];
-// Tips (mapping.glOnly) is never linked to a customer.
-export const linkTypesOf = (mapping = {}) => (mapping.glOnly ? LINK_TYPES.filter((t) => t.value !== 'CUSTOMER') : LINK_TYPES);
+// Tips (mapping.glOnly): a GL account or Not set. The others: a GL account or a customer.
+export const linkTypesOf = (mapping = {}) => LINK_TYPES.filter((t) => (mapping.glOnly ? t.value !== 'CUSTOMER' : t.value !== 'NONE'));
 
 export const adjustmentDraftOf = (mapping = {}) => {
   const saved = mapping.linkType === 'GL' || mapping.linkType === 'CUSTOMER' ? mapping.linkType : mapping.glCode ? 'GL' : mapping.customerCode ? 'CUSTOMER' : '';
   return {
     postToOutletCustomer: mapping.postToOutletCustomer === true,
-    linkType: saved || (mapping.updatedAt ? 'NONE' : mapping.glOnly ? 'GL' : ''),
+    linkType: saved || (mapping.glOnly ? (mapping.updatedAt ? 'NONE' : 'GL') : ''),
     glCode: mapping.glCode || '',
     customerCode: mapping.customerCode || '',
   };
@@ -139,11 +142,11 @@ export const adjustmentChanged = (draft = {}, mapping = {}) => {
   return p.postToOutletCustomer !== (mapping.postToOutletCustomer === true) || p.glCode !== (mapping.glCode || '') || p.customerCode !== (mapping.customerCode || '');
 };
 
-// Problems a save would be refused for, checked before sending: no choice, no value for the chosen type, or a newly chosen value that is inactive or unknown.
-// [{ field: 'linkType' | 'glCode' | 'customerCode', message }]
+// Problems a save would be refused for, checked before sending: nothing set (not ticked, no GL or customer chosen; Tips excepted), no value for the chosen type,
+// or a newly chosen value that is inactive or unknown. [{ field: 'linkType' | 'glCode' | 'customerCode', message }]
 export const adjustmentProblems = (draft = {}, mapping = {}, { gls = [], customers = [] } = {}) => {
-  if (draft.postToOutletCustomer === true || draft.linkType === 'NONE') return [];
-  if (draft.linkType !== 'GL' && draft.linkType !== 'CUSTOMER') return [{ field: 'linkType', message: 'Tick Post to outlet customer, or choose a GL account, a customer or Not set' }];
+  if (draft.postToOutletCustomer === true || (mapping.glOnly && draft.linkType === 'NONE')) return [];
+  if (draft.linkType !== 'GL' && draft.linkType !== 'CUSTOMER') return [{ field: 'linkType', message: INCOMPLETE_MESSAGE }];
   const [field, options, noun] = draft.linkType === 'GL' ? ['glCode', gls, 'GL account'] : ['customerCode', customers, 'Customer'];
   const value = draft[field] || '';
   if (!value) return [{ field, message: `Select the ${noun === 'Customer' ? 'customer' : 'GL account'}` }];

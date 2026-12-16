@@ -7,10 +7,12 @@ import { Notice } from './MasterUI';
 import CodePicker from './CodePicker';
 import { customerOptions, glOptions, adjustmentDraftOf, adjustmentPayload, adjustmentChanged, adjustmentProblems, linkTypesOf } from '../lib/customerMaster';
 import { POST_TO_OUTLET_HINT } from '../lib/postingTarget';
+import IncompleteBadge from './IncompleteBadge';
 
 // Collection Master → "Excess / Short, Rounding Off and Tips": the company-wide mapping of each DSR adjustment, with the same "Post to outlet customer" checkbox and
-// Customer / GL pickers as a collection mode (2026-12-15): ticked = the outlet's customer; not ticked = a GL account, a customer or Not set, never both. Tips
-// (mapping.glOnly) is never linked to a customer.
+// Customer / GL pickers as a collection mode (2026-12-15): ticked = the outlet's customer; not ticked = a GL account or a customer, never both. Excess / Short and
+// Rounding Off cannot be saved with nothing set; one saved that way earlier shows an "Incomplete" badge until it is filled. Tips (mapping.glOnly) is not sent to
+// SAP: a GL account or Not set, never a customer.
 // One card per adjustment, saved separately (each is its own record on the server, with its own stale-save check). The Tips and Rounding Off links are copied into
 // each DSR when it is saved; no DSR total reads them, and they are never collection modes.
 const AdjustmentCard = ({ mapping, options, canUpdate, onSaved }) => {
@@ -58,7 +60,10 @@ const AdjustmentCard = ({ mapping, options, canUpdate, onSaved }) => {
   return (
     <section className="rounded-2xl border border-slate-200 p-4" aria-labelledby={`${base}-title`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id={`${base}-title`} className="text-body font-semibold text-slate-900">{mapping.label}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 id={`${base}-title`} className="text-body font-semibold text-slate-900">{mapping.label}</h3>
+          {mapping.incomplete === true && <IncompleteBadge />}
+        </div>
         <span className="text-caption text-slate-500">{mapping.updatedAt ? `Last saved ${fmtDateTime(mapping.updatedAt)}` : 'Not mapped yet'}</span>
       </div>
       {error && (
@@ -93,8 +98,8 @@ const AdjustmentCard = ({ mapping, options, canUpdate, onSaved }) => {
                 </label>
               ))}
             </div>
-            {problemOf('linkType') && <p id={`${base}-type-err`} className="mt-1 text-caption text-slate-600">{problemOf('linkType')}.</p>}
-            {draft.linkType === 'NONE' && <p className="mt-1 text-caption text-amber-700">Saved without a GL or customer: a DSR that has {mapping.label} cannot be posted to SAP until one is set.</p>}
+            {problemOf('linkType') && <p id={`${base}-type-err`} className="mt-1 text-caption text-slate-600">{problemOf('linkType')}</p>}
+            {draft.linkType === 'NONE' && <p className="mt-1 text-caption text-slate-500">Not set: allowed for {mapping.label}, which is not sent to SAP.</p>}
           </fieldset>
           {picker && (
             <div className="min-w-0">
@@ -149,7 +154,7 @@ const AdjustmentMappings = () => {
       <h2 id="adj-heading" className="text-section font-semibold text-slate-900">Excess / Short, Rounding Off and Tips</h2>
       <p className="mt-1 text-helper text-slate-500">
         The same for the whole company. Each one either posts to the outlet&apos;s own customer (Post to outlet customer), or is linked to one GL account or one
-        customer, never both; Tips is never linked to a customer.
+        customer, never both. Excess / Short and Rounding Off cannot be saved with nothing set. Tips is not sent to SAP: a GL account or nothing, never a customer.
         These are not collection modes: they are never offered in a template or added to a DSR&apos;s collection, and they never change a DSR total.
         When a DSR is saved it keeps a copy of the Tips and Rounding Off GL, so a change here applies to DSRs saved from now on; submitted and posted DSRs keep theirs.
       </p>

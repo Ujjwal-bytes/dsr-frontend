@@ -123,6 +123,16 @@ export const remarkProblem = (f, value, remark) => {
   if (!text) return `${f.label}: a remark is required with the amount (at most ${f.remark.max} characters)`;
   return text.length > f.remark.max ? `${f.label}: the remark can have at most ${f.remark.max} characters` : '';
 };
+// The other adjustments that explain the Excess / Short (rule 2026-12-16), for lib/dsrEntry splitCheck: the box's collection fields the TEMPLATE shows
+// (`templateCodes`), each signed by its explainSign. `valueOf(f)` is the typed amount. [{ label, value }]
+export const explainPartsOf = (fields, templateCodes, valueOf) => {
+  const shown = new Set((templateCodes || []).map((c) => String(c || '').trim().toUpperCase()));
+  return fields.filter((f) => f.kind === 'collection' && f.explainSign && shown.has(f.code)).map((f) => {
+    const n = Number(String(valueOf(f) ?? '').trim() || 0);
+    return { label: f.label, value: Number.isFinite(n) ? f.explainSign * n : 0 };
+  });
+};
+
 // Every problem of the box's signed / remark fields, as entryIssues items ({ key, message }): `valueOf(f)` the typed amount, `remarkOf(f)` the typed remark.
 export const boxFieldIssues = (fields = [], valueOf = () => '', remarkOf = () => '') => fields.flatMap((f) => {
   const out = [];

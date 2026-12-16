@@ -38,7 +38,8 @@ const NO_SPINNER = '[appearance:textfield] [&::-webkit-inner-spin-button]:appear
 // A field with `remark` (Other Adjustment) also has a text input under the amount: `remarkOf(f)` its text, `onRemarkChange(f, text)`, `remarkErrorOf(f)`.
 // A `signed` field takes a negative amount too. Below the inputs, the Total row follows what is typed, live (`totalValueOf`: the value the Total adds, e.g.
 // Manual Excess / Short with the sign it will be saved with; default valueOf). `noteOf(f)`: a line under the field ("Saved as −1,000.00 (Short)"); `check`:
-// { ok, message } shown under the fields (Manual + Rounding Off = the Short / Excess).
+// lib/dsrEntry splitCheck, shown under the fields: each adjustment that explains the Excess / Short with its sign, their total, the Excess / Short and what is
+// still unexplained, then the message.
 export const AdjustmentBoxFields = ({
   fields, valueOf, onChange, errorOf = () => undefined, notOffered = () => false, accountOf = () => undefined,
   remarkOf = () => '', onRemarkChange = () => {}, remarkErrorOf = () => undefined, readOnly = false,
@@ -100,7 +101,19 @@ export const AdjustmentBoxFields = ({
       })}
     </ul>
     {check && (
-      <p data-testid="adjustment-split-check" role="status" className={`mt-4 text-helper font-medium ${check.ok ? 'text-emerald-700' : 'text-rose-700'}`}>{check.message}</p>
+      <div data-testid="adjustment-split-check" role="status" className="mt-4 rounded-control border border-slate-200 bg-slate-50 px-3.5 py-3 text-helper">
+        {check.lines?.length > 0 && (
+          <dl className="space-y-0.5 tabular-nums text-slate-700" data-testid="adjustment-explain-lines">
+            {check.lines.map((l) => (
+              <div key={l.label} className="flex justify-between gap-6"><dt>{l.label}</dt><dd>{num(l.cents / 100)}</dd></div>
+            ))}
+            <div className="flex justify-between gap-6 border-t border-slate-200 pt-0.5 font-semibold text-slate-900"><dt>Total adjustments</dt><dd>{num(check.total / 100)}</dd></div>
+            <div className="flex justify-between gap-6"><dt>Excess / Short (Total Collection − Gross Revenue)</dt><dd>{num((check.total + check.unexplained) / 100)}</dd></div>
+            <div className={`flex justify-between gap-6 font-semibold ${check.unexplained ? 'text-rose-700' : 'text-emerald-700'}`}><dt>Still unexplained</dt><dd>{num(check.unexplained / 100)}</dd></div>
+          </dl>
+        )}
+        <p className={`${check.lines?.length ? 'mt-2' : ''} font-medium ${check.ok ? 'text-emerald-700' : 'text-rose-700'}`}>{check.message}</p>
+      </div>
     )}
     <AdjustmentBoxTotal total={boxTotal(fields, totalValueOf || valueOf)} className="mt-5 border-t border-slate-200 pt-1" />
   </>

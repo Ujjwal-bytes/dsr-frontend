@@ -19,7 +19,7 @@ import AmountInput from '../../components/AmountInput';
 import CollectionEntry from '../../components/CollectionEntry';
 import { AdjustmentBoxFields } from '../../components/AdjustmentBox';
 import { ADJUSTMENT_BOX } from '../../config/adjustmentBox';
-import { visibleBoxFields, gridCollectionRows, countedCollectionTotal, boxHint, recordAccount, mappingAccount, missingAccounts, boxFieldIssues, signedCollectionProblem, remarkProblem } from '../../lib/adjustmentBox';
+import { visibleBoxFields, gridCollectionRows, countedCollectionTotal, boxHint, recordAccount, mappingAccount, missingAccounts, boxFieldIssues, signedCollectionProblem, remarkProblem, explainPartsOf } from '../../lib/adjustmentBox';
 import { num, errMsg, isoDay, fmtDate, fmtDateTime } from '../../lib/format';
 import { outletLabel as formatOutlet } from '../../lib/labels';
 import ProvisionalBadge from '../../components/ProvisionalBadge';
@@ -368,9 +368,12 @@ const DSREntry = () => {
   const boxShown = readOnly ? boxFields.filter((f) => { const n = Number(boxValueOf(f) || 0); return Number.isFinite(n) && n !== 0; }) : boxFields;
   const gridLines = gridCollectionRows(collectionLines);
   const today = businessTodayKey(); // re-read on every render, so a form left open past midnight IST moves on with the day
-  // Manual Excess / Short + Rounding Off against the Short / Excess (rule 2026-12-15): checked live while editing a template that shows them.
+  // All the adjustments against the Excess / Short (rules 2026-12-15 / 2026-12-16): checked live while editing a template that shows Manual / Rounding Off.
+  // Only the box's collection fields the template shows count (explainPartsOf); Tips does not.
   const splitShown = !readOnly && shownAdjustments.length > 0;
-  const split = splitCheck(calc.excessShort, adjustments.excessShortAmount, adjustments.roundingOffAmount);
+  const split = splitCheck(calc.excessShort, adjustments.excessShortAmount, adjustments.roundingOffAmount,
+    explainPartsOf(boxFields, (layout?.layout?.collectionModes || []).map((m) => m.key), (f) => collections[f.code]),
+    { manual: shownAdjustments.some((a) => a.key === 'excessShortAmount'), rounding: shownAdjustments.some((a) => a.key === 'roundingOffAmount') });
   const rules = {
     businessDate, today, outletId, taxProblems: calc.taxProblems, hasVariation, variationRemarks, revenueDocuments: revenueDocumentCount(documents), required,
     adjustments: shownAdjustments.map((a) => ({ key: a.key, label: a.label, value: adjustments[a.key] })),
@@ -962,14 +965,14 @@ const DSREntry = () => {
                   const live = unsignedAdjustmentProblem(adjustments[f.id], f.label);
                   return issueOf(f.id) || (live ? `${live}.` : undefined);
                 }}
-                noteOf={(f) => (f.kind === 'manual' && splitShown ? savedAsText(adjustments[f.id], calc.excessShort) : '')}
+                noteOf={(f) => (f.kind === 'manual' && splitShown ? savedAsText(adjustments[f.id], split.rest / 100) : '')}
                 check={splitShown ? split : undefined}
                 // The Total adds Manual Excess / Short and Rounding Off with the sign they will be saved with.
                 totalValueOf={(f) => {
                   const v = boxValueOf(f);
                   if (f.kind !== 'manual' || readOnly || unsignedAdjustmentProblem(v, f.label)) return v;
                   const n = Math.abs(Number(String(v ?? '').trim() || 0));
-                  return calc.excessShort < 0 ? -n : n;
+                  return split.sign < 0 ? -n : n;
                 }}
                 remarkOf={(f) => collectionRemarks[f.code] ?? ''}
                 onRemarkChange={(f, v) => { setDirty(true); setCollectionRemarks((r) => ({ ...r, [f.code]: v })); }}

@@ -6,7 +6,7 @@ import {
   customerMappingChangeCount, filterCustomerRows, customerRowErrors, glRowErrors, adjustmentDraftOf, adjustmentChanged, adjustmentProblems, adjustmentPayload, LINK_TYPES, linkTypesOf,
   signedAmountProblem, signedAmountValue, signedAmountText, customerCodeProblem, customerNameProblem,
 } from './customerMaster.js';
-import { postingFormProblem, postingTargetText } from './postingTarget.js';
+import { postingSaveProblem, postingTargetChanged, modeFormProblem, incompleteBannerText, postingTargetText, INCOMPLETE_MESSAGE, INCOMPLETE_BADGE, BOTH_MESSAGE } from './postingTarget.js';
 import { entryIssues, ADJUSTMENT_FIELDS, FIELD_IDS } from './dsrEntry.js';
 import { dsrAdjustments } from './dsrDetail.js';
 
@@ -84,25 +84,28 @@ test('server row errors are split between the GL tab and the customer tab (indep
   assert.deepEqual(customerRowErrors('x'), {});
 });
 
-test('Excess / Short, Rounding Off and Tips mapping: Post to outlet customer, or a GL, a customer or Not set (never both)', () => {
+test('Excess / Short, Rounding Off and Tips mapping: Post to outlet customer, a GL or a customer (never both); only Tips may be Not set', () => {
   const gls = glOptions([{ glCode: 'G1', glName: 'Excess', status: 'ACTIVE' }, { glCode: 'G2', glName: 'Other', status: 'ACTIVE' }, { glCode: 'G9', glName: 'Old', status: 'INACTIVE' }]);
   const opts = { gls, customers };
   assert.deepEqual(LINK_TYPES.map((t) => t.value), ['GL', 'CUSTOMER', 'NONE']);
   assert.deepEqual(linkTypesOf({ glOnly: true }).map((t) => t.value), ['GL', 'NONE'], 'Tips: never a customer');
+  assert.deepEqual(linkTypesOf({}).map((t) => t.value), ['GL', 'CUSTOMER'], 'Excess / Short, Rounding Off: no Not set choice');
   // drafts from the server
   assert.deepEqual(adjustmentDraftOf({}), { postToOutletCustomer: false, linkType: '', glCode: '', customerCode: '' }, 'not mapped yet: no type chosen');
   assert.deepEqual(adjustmentDraftOf({ linkType: 'GL', glCode: 'G1' }), { postToOutletCustomer: false, linkType: 'GL', glCode: 'G1', customerCode: '' });
   assert.strictEqual(adjustmentDraftOf({ customerCode: 'C1' }).linkType, 'CUSTOMER');
-  assert.strictEqual(adjustmentDraftOf({ linkType: null, updatedAt: '2026-12-15' }).linkType, 'NONE', 'saved without a link');
+  assert.strictEqual(adjustmentDraftOf({ linkType: null, updatedAt: '2026-12-15' }).linkType, '', 'an old mapping saved without a link: no type chosen');
+  assert.strictEqual(adjustmentDraftOf({ glOnly: true, linkType: null, updatedAt: '2026-12-15' }).linkType, 'NONE', 'Tips saved without a GL');
   assert.strictEqual(adjustmentDraftOf({ postToOutletCustomer: true, linkType: 'OUTLET' }).postToOutletCustomer, true);
   // only the chosen link is ever sent: never both; ticked or Not set sends neither
   assert.deepEqual(adjustmentPayload({ linkType: 'GL', glCode: 'G1', customerCode: 'C1' }), { postToOutletCustomer: false, glCode: 'G1', customerCode: '' });
   assert.deepEqual(adjustmentPayload({ linkType: 'CUSTOMER', glCode: 'G1', customerCode: 'C1' }), { postToOutletCustomer: false, glCode: '', customerCode: 'C1' });
   assert.deepEqual(adjustmentPayload({ linkType: 'NONE', glCode: 'G1' }), { postToOutletCustomer: false, glCode: '', customerCode: '' });
   assert.deepEqual(adjustmentPayload({ postToOutletCustomer: true, linkType: 'GL', glCode: 'G1' }), { postToOutletCustomer: true, glCode: '', customerCode: '' });
-  // no choice is refused before sending; Not set and ticked are fine
-  assert.deepEqual(adjustmentProblems({ linkType: '' }, {}, opts).map((p) => p.field), ['linkType']);
-  assert.deepEqual(adjustmentProblems({ linkType: 'NONE' }, {}, opts), []);
+  // nothing set is refused before sending (Tips excepted); ticked is fine
+  assert.deepEqual(adjustmentProblems({ linkType: '' }, {}, opts), [{ field: 'linkType', message: INCOMPLETE_MESSAGE }]);
+  assert.deepEqual(adjustmentProblems({ linkType: 'NONE' }, {}, opts), [{ field: 'linkType', message: INCOMPLETE_MESSAGE }]);
+  assert.deepEqual(adjustmentProblems({ linkType: 'NONE' }, { glOnly: true }, opts), [], 'Tips may stay Not set');
   assert.deepEqual(adjustmentProblems({ postToOutletCustomer: true, linkType: '' }, {}, opts), []);
   assert.deepEqual(adjustmentProblems({ linkType: 'GL', glCode: '' }, {}, opts).map((p) => p.field), ['glCode']);
   assert.deepEqual(adjustmentProblems({ linkType: 'CUSTOMER', customerCode: '' }, {}, opts).map((p) => p.field), ['customerCode']);
@@ -121,19 +124,65 @@ test('Excess / Short, Rounding Off and Tips mapping: Post to outlet customer, or
   assert.ok(!adjustmentChanged({ postToOutletCustomer: true, linkType: '' }, { postToOutletCustomer: true }), 'an unconfigured Excess / Short reads as ticked');
 });
 
-test('Collection Master "Post to outlet customer": both refused on the form, ticked hides GL / Customer; list column and text', () => {
-  assert.strictEqual(postingFormProblem({ glCode: 'G1', customerCode: 'C1' }), 'Fill either Customer or GL, not both');
-  assert.strictEqual(postingFormProblem({ glCode: 'G1', customerCode: 'C1', postToOutletCustomer: true }), null);
-  for (const row of [{}, { glCode: 'G1' }, { customerCode: 'C1' }, { glCode: '  ', customerCode: 'C1' }]) assert.strictEqual(postingFormProblem(row), null);
+test('Collection Master "Post to outlet customer": save rule on the form, ticked hides GL / Customer; list column and text', () => {
+  assert.strictEqual(postingSaveProblem({ glCode: 'G1', customerCode: 'C1' }), 'Fill either Customer or GL, not both');
+  assert.strictEqual(postingSaveProblem({ glCode: 'G1', customerCode: 'C1', postToOutletCustomer: true }), null);
+  for (const row of [{ postToOutletCustomer: true }, { glCode: 'G1' }, { customerCode: 'C1' }, { glCode: '  ', customerCode: 'C1' }]) assert.strictEqual(postingSaveProblem(row), null);
+  for (const row of [{}, { postToOutletCustomer: false, glCode: ' ', customerCode: '' }]) assert.strictEqual(postingSaveProblem(row), "Tick 'Post to outlet customer' or fill Customer or GL.");
   assert.deepEqual([{ postToOutletCustomer: true, glCode: 'G1' }, { glCode: 'G1' }, { customerCode: 'C1' }, {}, { glCode: 'G', customerCode: 'C' }].map(postingTargetText),
     ['Outlet customer', 'GL', 'Customer', 'Not set', 'GL and customer: fix']);
   const page = fs.readFileSync(new URL('../pages/admin/MasterPage.jsx', import.meta.url), 'utf8');
   const config = page.slice(page.indexOf("  'collection-modes': {"), page.indexOf("  customers: {"));
   assert.match(config, /name: 'postToOutletCustomer', label: 'Post to outlet customer', type: 'checkbox'/);
   assert.strictEqual((config.match(/hiddenWhen: \(d\) => d\.postToOutletCustomer === true/g) || []).length, 2, 'GL and Customer are hidden when ticked');
-  assert.match(config, /formCheck: \(d\) => \{ const message = postingFormProblem\(d\);/);
+  assert.match(config, /formCheck: \(d, record\) => modeFormProblem\(d, record\),/);
+  assert.match(page, /config\.formCheck\?\.\(formData, editingRecord\)/, 'the check knows the row being edited');
+  assert.match(config, /serverMatch: \/\^Post to outlet customer\|\^Tick 'Post to outlet customer'\//, "the server's message goes next to the checkbox");
   assert.match(page, /header: 'Post to outlet customer'/);
   assert.match(page, /validateFields\(formFields\.filter\(\(f\) => !f\.hiddenWhen\?\.\(formData\)\), formData\)/);
+});
+
+test('Collection Master save rule: a new mode, or one whose tick / GL / Customer changes, needs one of them; an old empty mode can still be renamed or (de)activated', () => {
+  // new modes
+  assert.deepEqual(modeFormProblem({ collectionName: 'X' }, null), { field: 'postToOutletCustomer', message: INCOMPLETE_MESSAGE }, 'nothing set: refused');
+  for (const d of [{ postToOutletCustomer: true }, { customerCode: 'C1' }, { glCode: 'G1' }]) assert.strictEqual(modeFormProblem(d, null), null, JSON.stringify(d));
+  assert.deepEqual(modeFormProblem({ glCode: 'G1', customerCode: 'C1' }, null), { field: 'customerCode', message: BOTH_MESSAGE });
+  // an old mode with nothing set: name / status edits are not refused; changing the tick, GL or customer is checked
+  const old = { collectionName: 'Old', postToOutletCustomer: false, glCode: '', customerCode: '', status: 'ACTIVE' };
+  assert.strictEqual(postingTargetChanged({ ...old, collectionName: 'Renamed' }, old), false);
+  assert.strictEqual(modeFormProblem({ ...old, collectionName: 'Renamed', status: 'INACTIVE' }, old), null);
+  assert.strictEqual(modeFormProblem({ ...old, glCode: 'G1' }, old), null, 'filled: fine');
+  assert.deepEqual(modeFormProblem({ ...old, glCode: 'G1', customerCode: 'C1' }, old), { field: 'customerCode', message: BOTH_MESSAGE });
+  const oldBoth = { ...old, glCode: 'G1', customerCode: 'C1' };
+  assert.deepEqual(modeFormProblem({ ...oldBoth, collectionName: 'Renamed' }, oldBoth), { field: 'customerCode', message: BOTH_MESSAGE }, 'an old row with both: still refused until one is removed');
+  // a filled mode emptied, or unticked with nothing set: refused
+  assert.deepEqual(modeFormProblem({ ...old, glCode: '' }, { ...old, glCode: 'G1' }), { field: 'postToOutletCustomer', message: INCOMPLETE_MESSAGE });
+  assert.deepEqual(modeFormProblem({ ...old, postToOutletCustomer: false }, { ...old, postToOutletCustomer: true }), { field: 'postToOutletCustomer', message: INCOMPLETE_MESSAGE });
+  // codes compare as the server stores them (trimmed, upper case); a ticked row ignores GL / Customer
+  assert.strictEqual(postingTargetChanged({ ...old, glCode: ' g1 ' }, { ...old, glCode: 'G1' }), false);
+  assert.strictEqual(postingTargetChanged({ postToOutletCustomer: true, glCode: 'G1' }, { postToOutletCustomer: true }), false);
+  // the banner
+  assert.strictEqual(incompleteBannerText(1), '1 mode is incomplete');
+  assert.strictEqual(incompleteBannerText(22), '22 modes are incomplete');
+});
+
+test('incomplete rows: red badge on the Collection Master list and the adjustment cards, a banner with the count, and a "Show incomplete only" filter', () => {
+  assert.strictEqual(INCOMPLETE_BADGE, 'Incomplete — set tick, Customer or GL');
+  const badge = fs.readFileSync(new URL('../components/IncompleteBadge.jsx', import.meta.url), 'utf8');
+  assert.match(badge, /border-rose-300 bg-rose-50[^`]*text-rose-800/, 'red');
+  assert.match(badge, /<AlertCircle[^>]*\/> \{INCOMPLETE_BADGE\}/, 'icon and words, not colour only');
+  const page = fs.readFileSync(new URL('../pages/admin/MasterPage.jsx', import.meta.url), 'utf8');
+  assert.match(page, /\{r\.incomplete === true && <div className="mt-1"><IncompleteBadge \/><\/div>\}/, 'the badge comes from the server and goes once the row is filled');
+  assert.match(page, /const incompleteFilter = type === 'collection-modes' && incompleteOnly \? \{ incomplete: 'true' \} : \{\};/);
+  assert.match(page, /usePagedList\(`\/\$\{type\}`, \{ limit: MASTER_PAGE_SIZES\[0\], baseParams: incompleteFilter \}\)/);
+  assert.match(page, /Number\(list\.extra\.incompleteCount\) \|\| 0/);
+  assert.match(page, /\{incompleteCount > 0 && \(\s*<Notice tone="warning" title=\{incompleteBannerText\(incompleteCount\)\}>/, 'the banner, only when some are incomplete');
+  assert.match(page, /checked=\{incompleteOnly\} onChange=\{\(e\) => setIncompleteOnly\(e\.target\.checked\)\} \/>\s*Show incomplete only/);
+  assert.match(page, /const clearFilters = \(\) => \{ list\.setSearch\(''\); list\.setStatus\(''\); setIncompleteOnly\(false\); \};/);
+  assert.match(page, /filters=\{\{ search: list\.search, status: list\.status, sort: list\.sort, \.\.\.incompleteFilter \}\}/, 'the export follows the filter');
+  const card = fs.readFileSync(new URL('../components/AdjustmentMappings.jsx', import.meta.url), 'utf8');
+  assert.match(card, /\{mapping\.incomplete === true && <IncompleteBadge \/>\}/);
+  assert.doesNotMatch(card, /\{problemOf\('linkType'\)\}\./, 'no double full stop after the message');
 });
 
 test('manual amounts: positive, zero, negative and decimals; validation; values sent; text on reopen', () => {

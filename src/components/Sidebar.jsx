@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, FilePlus2, FileText, ClipboardCheck, BarChart3, FileCog, Users, ShieldCheck, Database,
-  ScrollText, Send, LogOut, ChevronDown, Store, Receipt, Package, Wallet, Contact, Percent, BookOpen, Building2, Briefcase, MapPin, X,
+  ScrollText, Send, Mail, LogOut, ChevronDown, Store, Receipt, Package, Wallet, Contact, Percent, BookOpen, Building2, Briefcase, MapPin, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { NAV_VISIBLE } from '../lib/hiddenModules';
@@ -83,6 +83,9 @@ const Sidebar = ({ onNavigate, onClose }) => {
   const showAudit = NAV_VISIBLE.auditLog && hasPermission('AUDIT_READ');
   // SAP Postings: SAP_READ (Admin-only), the same rule as its route guard and its API.
   const showSap = hasPermission('SAP_READ');
+  // Email Log: Admin only (role), and only while email is switched on in the backend .env (user.features.emailLog from /api/auth/me): the same
+  // rule as its route and its API, which are not found while email is off.
+  const showEmailLog = roleCode === 'ADMIN' && Boolean(user?.features?.emailLog);
   const masters = MASTERS.filter((m) => hasPermission(m.perm));
   const mastersActive = masters.some((m) => pathname.startsWith(m.to));
   const [mastersOpen, setMastersOpen] = useState(mastersActive);
@@ -113,7 +116,7 @@ const Sidebar = ({ onNavigate, onClose }) => {
           </div>
         </div>
 
-        {(isAdminArea || showAudit || showSap) && (
+        {(isAdminArea || showAudit || showSap || showEmailLog) && (
           <div>
             <SectionLabel>Administration</SectionLabel>
             <div className="space-y-0.5">
@@ -160,6 +163,7 @@ const Sidebar = ({ onNavigate, onClose }) => {
 
               {showAudit && <Item to="/admin/audit" icon={ScrollText} onNavigate={onNavigate}>Audit Log</Item>}
               {showSap && <Item to="/admin/sap-postings" icon={Send} onNavigate={onNavigate}>SAP Postings</Item>}
+              {showEmailLog && <Item to="/admin/email-log" icon={Mail} onNavigate={onNavigate}>Email Log</Item>}
             </div>
           </div>
         )}

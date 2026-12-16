@@ -55,7 +55,8 @@ test('every paged list wires sorting to the server and to its export', () => {
   for (const file of ['pages/admin/MasterPage.jsx', 'pages/admin/UserMaster.jsx', 'pages/admin/TemplateManager.jsx']) {
     const src = read(file);
     assert.match(src, /sort=\{list\.sort\}\s*onSort=\{list\.setSort\}/, `${file}: table sort`);
-    assert.match(src, /<ExportButton path=\S+ filters=\{\{ search: list\.search, status: list\.status, sort: list\.sort \}\}/, `${file}: export = the list's filters and order`);
+    // an extra list filter (Collection Master: "Show incomplete only") is spread in after them
+    assert.match(src, /<ExportButton path=\S+ filters=\{\{ search: list\.search, status: list\.status, sort: list\.sort(, \.\.\.\w+)? \}\}/, `${file}: export = the list's filters and order`);
     assert.match(src, /onClear=\{clearFilters\}/, `${file}: Clear filters`);
     assert.match(src, /<ListEmpty filtered=\{filtered\} search=\{list\.search\}/, `${file}: "No results for …"`);
     assert.ok((src.match(/sortKey: '/g) || []).length >= 2, `${file}: sortable columns`);

@@ -11,6 +11,8 @@
 //                    templates: ADVANCE (both layouts), CREDIT_SALE (both layouts), ADVANCE_ADJUST (DSR_LAYOUT_B only). Shown when the template offers
 //                    the mode or the DSR saved an amount for it. CREDIT_SALE_ADJUST (Credit Sale Adjustment) and OTHER_ADJUSTMENT (Other Adjustment) were added 2026-12-14; such a mode is left out of the Collection grid so it appears in exactly one place.
 // signed (collection only): the amount is entered + or -, never 0 (Other Adjustment); every other collection field takes 0 or a positive amount.
+// explainSign (collection only): how the amount counts when the adjustments explain the Excess / Short (rule 2026-12-16; the SAP signs, backend
+//         config/sapAdjustmentLines.js): Credit Sale -, Credit Sale Adjustment +, Advance +, Advance Adjust -, Other Adjustment as entered.
 // remark (collection only): a text of at most `max` characters, REQUIRED with an amount, saved on the collections[] line (Other Adjustment). Backend:
 //         config/adjustmentBox.js COLLECTION_RULES holds the same rules.
 // total: the one "Total" row at the bottom of the box (display only; nothing is stored, sent, reported or exported): the sum of every visible field,
@@ -21,15 +23,15 @@
 export const ADJUSTMENT_BOX = {
   title: 'Excess / Short & Adjustments',
   fields: [
-    { id: 'excessShortAmount', kind: 'manual', flag: 'showExcessShort', label: 'Manual Excess / Short', hint: 'Amount only: the sign follows the Short / Excess. With Rounding Off it must equal the Short / Excess. Not in any total.' },
-    { id: 'roundingOffAmount', kind: 'manual', flag: 'showRoundingOff', label: 'Rounding Off', account: 'roundingOff', hint: 'Amount only: the sign follows the Short / Excess. Not in any total.' },
+    { id: 'excessShortAmount', kind: 'manual', flag: 'showExcessShort', label: 'Manual Excess / Short', hint: 'Amount only: the sign follows the part of the Short / Excess the other adjustments leave unexplained. Not in any total.' },
+    { id: 'roundingOffAmount', kind: 'manual', flag: 'showRoundingOff', label: 'Rounding Off', account: 'roundingOff', hint: 'Amount only: the sign follows the part of the Short / Excess the other adjustments leave unexplained. Not in any total.' },
     { id: 'tips', kind: 'reference', flag: 'showTips', label: 'Tips', account: 'tips', hint: 'Recorded for reference only; not in any total.' },
     { id: 'discountsComplimentary', kind: 'reference', flag: 'showDiscounts', label: 'Discounts / Complimentary', hint: 'Not posted; not in any total.' },
-    { id: 'advance', kind: 'collection', code: 'ADVANCE', label: 'Advance', hint: 'Money received for a future sale. Not added to Total Collection.' },
-    { id: 'advanceAdjust', kind: 'collection', code: 'ADVANCE_ADJUST', label: 'Advance Adjust', hint: "Today's sale settled from an earlier advance. Not added to Total Collection." },
-    { id: 'creditSale', kind: 'collection', code: 'CREDIT_SALE', label: 'Credit Sale', hint: 'Sale made, money to be received later. Not added to Total Collection.' },
-    { id: 'creditSaleAdjust', kind: 'collection', code: 'CREDIT_SALE_ADJUST', label: 'Credit Sale Adjustment', hint: 'The customer pays back an earlier Credit Sale. Not added to Total Collection.' },
-    { id: 'otherAdjustment', kind: 'collection', code: 'OTHER_ADJUSTMENT', label: 'Other Adjustment', signed: true, remark: { label: 'Remark', max: 50 }, hint: 'Any other adjustment, + or -. A remark is required. Not added to Total Collection.' },
+    { id: 'advance', kind: 'collection', code: 'ADVANCE', explainSign: 1, label: 'Advance', hint: 'Money received for a future sale. Not added to Total Collection.' },
+    { id: 'advanceAdjust', kind: 'collection', code: 'ADVANCE_ADJUST', explainSign: -1, label: 'Advance Adjust', hint: "Today's sale settled from an earlier advance. Not added to Total Collection." },
+    { id: 'creditSale', kind: 'collection', code: 'CREDIT_SALE', explainSign: -1, label: 'Credit Sale', hint: 'Sale made, money to be received later. Not added to Total Collection.' },
+    { id: 'creditSaleAdjust', kind: 'collection', code: 'CREDIT_SALE_ADJUST', explainSign: 1, label: 'Credit Sale Adjustment', hint: 'The customer pays back an earlier Credit Sale. Not added to Total Collection.' },
+    { id: 'otherAdjustment', kind: 'collection', code: 'OTHER_ADJUSTMENT', explainSign: 1, label: 'Other Adjustment', signed: true, remark: { label: 'Remark', max: 50 }, hint: 'Any other adjustment, + or -. A remark is required. Not added to Total Collection.' },
   ],
   total: { label: 'Total', hint: 'Sum of the amounts in this box. Display only; not added to Total Collection.' },
 };

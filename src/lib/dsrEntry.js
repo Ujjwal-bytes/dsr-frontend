@@ -40,8 +40,9 @@ export const FIELD_IDS = {
 
 // The two manually entered adjustments, each shown only when the DSR's template turns it on (layout.showExcessShort / showRoundingOff). They are recorded on
 // the DSR and are NOT part of any total; the calculated Excess / Short is unchanged. Rule 2026-12-15: the user types only the AMOUNT (0 or positive, up to 2
-// decimals, no minus sign); the server saves both with the sign of the Short / Excess (Short = negative, Excess = positive) and refuses the save / submit unless
-// Manual + Rounding Off = the Short / Excess (both 0 when there is none). splitCheck / savedAsText below show the same rule live on the form.
+// decimals, no minus sign). Rule 2026-12-16: ALL the adjustments must explain the Short / Excess (Credit Sale -, Credit Sale Adjustment +, Advance +, Advance
+// Adjust -, Other Adjustment as entered, then Manual + Rounding Off with the sign of the part still unexplained); the server refuses the save / submit
+// otherwise. Tips is not part of it. splitCheck / savedAsText below show the same rule live on the form.
 export const ADJUSTMENT_FIELDS = [
   { key: 'excessShortAmount', flag: 'showExcessShort', label: 'Manual Excess / Short' },
   { key: 'roundingOffAmount', flag: 'showRoundingOff', label: 'Rounding Off' },
@@ -174,17 +175,29 @@ const paise = (v) => {
   return Number.isFinite(n) ? Math.round(Math.abs(n) * 100) : 0;
 };
 const money = (p) => (p / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-// `diff` = Total Collection - Gross Revenue (the calculated Excess / Short). { ok, kind ('Short' | 'Excess' | ''), message } with the server's message.
-export const splitCheck = (diff, manual, rounding) => {
-  const target = Math.abs(Math.round((Number(diff) || 0) * 100));
-  const entered = paise(manual) + paise(rounding);
-  const kind = (Number(diff) || 0) < 0 && target ? 'Short' : target ? 'Excess' : '';
-  if (entered === target) {
-    return { ok: true, kind, message: target ? `Manual Excess/Short + Rounding Off = ${money(entered)}: matches the ${kind}.` : 'No Short / Excess: Manual Excess/Short and Rounding Off are 0.' };
-  }
-  return { ok: false, kind, message: `Manual Excess/Short + Rounding Off must equal the ${kind || 'Short/Excess'} of ${money(target)}. Difference: ${money(Math.abs(target - entered))}.` };
+const centsOf = (v) => { const n = Number(String(v ?? '').trim() || 0); return Number.isFinite(n) ? Math.round(n * 100) : 0; };
+// `diff` = Total Collection - Gross Revenue (the calculated Excess / Short). `parts` = the other adjustments the template shows, already signed:
+// [{ label, value }] (lib/adjustmentBox explainPartsOf). `shown` = which of Manual / Rounding Off the template shows.
+// { ok, kind, message (the server's when it fails), lines [{ label, cents }], total, unexplained, rest, sign }: `rest` (cents) is what the parts leave, and
+// `sign` the sign Manual / Rounding Off get from it.
+export const splitCheck = (diff, manual, rounding, parts = [], shown = { manual: true, rounding: true }) => {
+  const d = centsOf(diff);
+  const kind = d < 0 ? 'Short' : d > 0 ? 'Excess' : '';
+  const others = parts.map((p) => ({ label: p.label, cents: centsOf(p.value) })).filter((p) => p.cents !== 0);
+  const rest = d - others.reduce((s, p) => s + p.cents, 0);
+  const sign = rest < 0 ? -1 : 1;
+  const m = sign * paise(manual) || 0;
+  const r = sign * paise(rounding) || 0;
+  const lines = [...others, ...(shown.manual || m ? [{ label: 'Manual Excess / Short', cents: m }] : []), ...(shown.rounding || r ? [{ label: 'Rounding Off', cents: r }] : [])];
+  const total = lines.reduce((s, l) => s + l.cents, 0);
+  const unexplained = d - total;
+  const message = unexplained === 0
+    ? (d || total ? `Adjustments ${money(total)} explain the Excess/Short of ${money(d)}.` : 'No Excess / Short: no adjustment needed.')
+    : `Adjustments must explain the Excess/Short of ${money(d)}. Still unexplained: ${money(unexplained)}.`;
+  return { ok: unexplained === 0, kind, message, lines, total, unexplained, rest, sign };
 };
 // What the server will store for a typed amount: "Saved as −1,000.00 (Short)", "Saved as 200.40 (Excess)", "Saved as 0.00". '' for an invalid text.
+// `diff`: the part still unexplained by the other adjustments (splitCheck rest / 100), whose sign Manual / Rounding Off take.
 export const savedAsText = (value, diff) => {
   if (unsignedAdjustmentProblem(value, 'x')) return '';
   const p = paise(value);
