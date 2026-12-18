@@ -1,11 +1,11 @@
-// GL of Tips and Rounding Off (2026-12-08) and the Template Master "Excess / Short & Adjustments" checkboxes: the mapping screen (Tips is GL only), the GL shown
+// GL of Tips and Rounding Off (2026-12-08) and the Template Master "Excess / Short & Adjustments" checkboxes: the mapping screen, the GL shown
 // next to Tips / Rounding Off in the views and on the entry form ("GL not set" when there is none), the submit warning, and the 7 template checkboxes, each mapped
 // to the template's existing switch or collection mode.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { accountLabel, recordAccount, mappingAccount, missingAccounts, boxOfRecord, visibleBoxFields, GL_NOT_SET } from './adjustmentBox.js';
-import { TEMPLATE_ADJUSTMENT_SWITCHES, ADJUSTMENT_MODE_CODES, isAdjustmentMode, switchOn, switchAvailable, switchPatch } from './templateAdjustments.js';
+import { TEMPLATE_ADJUSTMENT_SWITCHES, ADJUSTMENT_MODE_CODES, isAdjustmentMode, switchOn, switchAvailable, switchPatch, layoutSwitchesOf } from './templateAdjustments.js';
 import { adjustmentDraftOf, adjustmentPayload, adjustmentProblems, glOptions } from './customerMaster.js';
 import { ADJUSTMENT_BOX } from '../config/adjustmentBox.js';
 import { bundle, fwd } from './appRender.testutil.js';
@@ -14,7 +14,7 @@ const read = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
 const field = (id) => ADJUSTMENT_BOX.fields.find((f) => f.id === id);
 
 // ---- mapping screen -----------------------------------------------------------------------------------------------------------------------------------------
-test('mapping screen: Tips is GL only (no link type to choose), only ACTIVE GLs can be newly chosen; the other two keep GL or customer', () => {
+test('mapping screen: a glOnly mapping (none since 2026-12-18; Tips takes GL or customer like the others) has no link type to choose; only ACTIVE GLs can be newly chosen', () => {
   assert.deepEqual(adjustmentDraftOf({ adjustmentType: 'TIPS', glOnly: true }), { postToOutletCustomer: false, linkType: 'GL', glCode: '', customerCode: '' }, 'not mapped yet: still a GL');
   assert.equal(adjustmentDraftOf({ glOnly: true, linkType: 'GL', glCode: 'G1' }).glCode, 'G1');
   assert.equal(adjustmentDraftOf({ glOnly: false }).linkType, '', 'Excess / Short / Rounding Off: the user chooses GL or customer');
@@ -36,23 +36,26 @@ test('accounts: the DSR\'s own copy in views, the current mapping on the entry f
   assert.deepEqual(accountLabel({ customerCode: 'C1' }), { text: 'Customer C1', missing: false }, 'Rounding Off may be linked to a customer');
   assert.deepEqual(accountLabel({}), { text: GL_NOT_SET, missing: true });
   assert.deepEqual(accountLabel({ postToOutletCustomer: true }), { text: 'Outlet customer', missing: false }, 'Post to outlet customer: no GL needed');
-  assert.equal(recordAccount({ roundingOffToOutletCustomer: true }, field('roundingOffAmount')).text, 'Outlet customer');
-  assert.equal(mappingAccount({ roundingOff: { glCode: '', customerCode: '', postToOutletCustomer: true } }, field('roundingOffAmount')).missing, false);
+  assert.equal(recordAccount({ roundingOffToOutletCustomer: true }, field('roundingOffPlusAmount')).text, 'Outlet customer');
+  assert.equal(mappingAccount({ roundingOff: { glCode: '', customerCode: '', postToOutletCustomer: true } }, field('roundingOffPlusAmount')).missing, false);
   assert.equal(recordAccount({ tipsGlCode: 'G1' }, field('tips')).text, 'G1');
-  assert.equal(recordAccount({ roundingOffCustomerCode: 'C1' }, field('roundingOffAmount')).text, 'Customer C1');
-  assert.equal(recordAccount({}, field('roundingOffAmount')).text, 'GL not set');
-  for (const id of ['excessShortAmount', 'discountsComplimentary', 'advance', 'advanceAdjust', 'creditSale']) assert.equal(recordAccount({ tipsGlCode: 'G1' }, field(id)), undefined, id);
+  assert.equal(recordAccount({ roundingOffCustomerCode: 'C1' }, field('roundingOffPlusAmount')).text, 'Customer C1');
+  assert.equal(recordAccount({}, field('roundingOffPlusAmount')).text, 'GL not set');
+  for (const id of ['manualExcessAmount', 'manualShortAmount', 'discountsComplimentary', 'advance', 'advanceAdjust', 'creditSale']) assert.equal(recordAccount({ tipsGlCode: 'G1' }, field(id)), undefined, id);
 
   const accounts = { tips: { glCode: '' }, roundingOff: { glCode: 'G2', customerCode: '' } };
   assert.equal(mappingAccount(accounts, field('tips')).missing, true);
-  assert.equal(mappingAccount(accounts, field('roundingOffAmount')).text, 'G2');
+  assert.equal(mappingAccount(accounts, field('roundingOffPlusAmount')).text, 'G2');
   assert.equal(mappingAccount(null, field('tips')), undefined, 'unknown mapping: nothing shown');
   const visible = visibleBoxFields({ layout: { showTips: true, showRoundingOff: true, showDiscounts: true } });
   assert.deepEqual(missingAccounts(visible, accounts), ['Tips'], 'submit warning names only the visible fields without a GL');
   assert.deepEqual(missingAccounts(visibleBoxFields({ layout: { showDiscounts: true } }), accounts), [], 'no Tips / Rounding Off shown: no warning');
 
   const box = boxOfRecord({ templateSnapshot: { layout: { showTips: true, showRoundingOff: true } }, tips: 10, roundingOffAmount: 0.5, tipsGlCode: 'G1' });
-  assert.deepEqual(box.map((f) => [f.id, f.accountInfo?.text]), [['roundingOffAmount', 'GL not set'], ['tips', 'G1']]);
+  // an old layout's Rounding Off switch shows both fields; each carries the Rounding Off account
+  assert.deepEqual(box.map((f) => [f.id, f.value, f.accountInfo?.text]), [['roundingOffPlusAmount', 0.5, 'GL not set'], ['roundingOffMinusAmount', 0, 'GL not set'], ['tips', 10, 'G1']]);
+  assert.equal(recordAccount({ tipsCustomerCode: 'C7' }, field('tips')).text, 'Customer C7', 'Tips may be linked to a customer (2026-12-18)');
+  assert.equal(recordAccount({ roundingOffGlCode: 'G3' }, field('roundingOffMinusAmount')).text, 'G3');
 });
 
 test('DSR views (DSR List "View", checker review) show the GL next to Tips and Rounding Off; totals unchanged', async () => {
@@ -69,8 +72,8 @@ export const view = (record) => renderToStaticMarkup(<DsrView data={{ record, de
   const html = mod.view(record);
   const row = (id) => html.slice(html.indexOf(`data-field="${id}"`)).split('</div>')[0];
   assert.match(row('tips'), /Posts to: GLTIPS1/);
-  assert.match(row('roundingOffAmount'), /Posts to: GL not set/);
-  assert.match(row('roundingOffAmount'), /text-amber-700/, '"GL not set" stands out');
+  assert.match(row('roundingOffPlusAmount'), /Posts to: GL not set/);
+  assert.match(row('roundingOffPlusAmount'), /text-amber-700/, '"GL not set" stands out');
   assert.match(html, /data-testid="adjustment-box-total"[\s\S]*?75\.25/, 'the box Total is unchanged');
   assert.doesNotMatch(mod.view({ ...record, templateSnapshot: { layout: {} }, tips: 0, roundingOffAmount: 0 }), /Posts to:/, 'no Tips / Rounding Off: no GL line');
 });
@@ -93,13 +96,14 @@ export const view = (accounts) => renderToStaticMarkup(<AdjustmentBoxFields fiel
 `);
   const html = mod.view({ tips: { glCode: 'G1' }, roundingOff: { glCode: '', customerCode: '' } });
   assert.match(html.slice(html.indexOf('data-field="tips"')), /^[\s\S]*?Posts to: G1</);
-  assert.match(html.slice(html.indexOf('data-field="roundingOffAmount"')), /^[\s\S]*?Posts to: GL not set/);
+  assert.match(html.slice(html.indexOf('data-field="roundingOffPlusAmount"')), /^[\s\S]*?Posts to: GL not set/);
+  assert.match(html.slice(html.indexOf('data-field="roundingOffMinusAmount"')), /^[\s\S]*?Posts to: GL not set/);
 });
 
 // ---- Template Master checkboxes -----------------------------------------------------------------------------------------------------------------------------
-test('template: the 9 checkboxes, in the box order, each mapped to an existing switch or collection mode (no new setting)', () => {
+test('template: the 11 checkboxes, in the box order, each mapped to a layout switch or collection mode; an old template\'s switch turns on both fields of its pair', () => {
   assert.deepEqual(TEMPLATE_ADJUSTMENT_SWITCHES.map((s) => [s.label, s.flag || s.code]), [
-    ['Manual Excess / Short', 'showExcessShort'], ['Rounding Off', 'showRoundingOff'], ['Tips', 'showTips'], ['Discounts / Complimentary', 'showDiscounts'],
+    ['Manual Excess', 'showManualExcess'], ['Manual Short', 'showManualShort'], ['Rounding Off (+)', 'showRoundingOffPlus'], ['Rounding Off (−)', 'showRoundingOffMinus'], ['Tips', 'showTips'], ['Discounts / Complimentary', 'showDiscounts'],
     ['Advance', 'ADVANCE'], ['Advance Adjust', 'ADVANCE_ADJUST'], ['Credit Sale', 'CREDIT_SALE'], ['Credit Sale Adjustment', 'CREDIT_SALE_ADJUST'], ['Other Adjustment', 'OTHER_ADJUSTMENT'],
   ]);
   assert.deepEqual(ADJUSTMENT_MODE_CODES, ['ADVANCE', 'ADVANCE_ADJUST', 'CREDIT_SALE', 'CREDIT_SALE_ADJUST', 'OTHER_ADJUSTMENT']);
@@ -113,9 +117,14 @@ test('template: the 9 checkboxes, in the box order, each mapped to an existing s
 
   // layout switches
   assert.equal(switchOn(layout, sw('Tips')), true);
-  assert.equal(switchOn(layout, sw('Rounding Off')), false);
+  assert.equal(switchOn(layout, sw('Rounding Off (+)')), false);
+  assert.equal(switchOn({ showExcessShort: true }, sw('Manual Excess')) && switchOn({ showExcessShort: true }, sw('Manual Short')), true, 'old template: both fields of the pair');
+  assert.equal(switchOn({ showRoundingOff: true, showRoundingOffMinus: false }, sw('Rounding Off (−)')), false, 'a new switch wins');
+  assert.deepEqual(layoutSwitchesOf({ showRoundingOff: true, showTips: true }), {
+    showManualExcess: false, showManualShort: false, showRoundingOffPlus: true, showRoundingOffMinus: true, showTips: true, showDiscounts: false,
+  });
   assert.deepEqual(switchPatch(layout, sw('Tips'), false), { showTips: false });
-  assert.deepEqual(switchPatch(layout, sw('Manual Excess / Short'), true), { showExcessShort: true });
+  assert.deepEqual(switchPatch(layout, sw('Manual Excess'), true), { showManualExcess: true });
   assert.deepEqual(switchPatch(layout, sw('Discounts / Complimentary'), true), { showDiscounts: true });
 
   // collection modes: ticking adds the mode (under its Collection Master name), unticking removes it, the other modes are untouched

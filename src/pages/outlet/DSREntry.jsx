@@ -19,7 +19,7 @@ import AmountInput from '../../components/AmountInput';
 import CollectionEntry from '../../components/CollectionEntry';
 import { AdjustmentBoxFields } from '../../components/AdjustmentBox';
 import { ADJUSTMENT_BOX } from '../../config/adjustmentBox';
-import { visibleBoxFields, gridCollectionRows, countedCollectionTotal, boxHint, recordAccount, mappingAccount, missingAccounts, boxFieldIssues, signedCollectionProblem, remarkProblem, explainPartsOf } from '../../lib/adjustmentBox';
+import { visibleBoxFields, gridCollectionRows, countedCollectionTotal, boxHint, recordAccount, mappingAccount, missingAccounts, boxFieldIssues, signedCollectionProblem, remarkProblem, explainPartsOf, layoutShows, manualAmountOf, manualAmountsOf, pairIssues } from '../../lib/adjustmentBox';
 import { num, errMsg, isoDay, fmtDate, fmtDateTime } from '../../lib/format';
 import { outletLabel as formatOutlet } from '../../lib/labels';
 import ProvisionalBadge from '../../components/ProvisionalBadge';
@@ -28,7 +28,7 @@ import {
   entryIssues, nonNegativeProblem, submitChecklist, FIELD_IDS, DOCUMENT_SLOTS, revenueDocumentCount, documentsOfSlot, collectionRows, enteredKeys, visibleCollectionRows, initialCollectionView,
   exitLink, exitLabel, businessTodayKey, isFutureDateKey, FUTURE_DATE_MESSAGE,
   isEditableStatus, existingDsrMessage, SUBMITTED_MESSAGE, RESUBMITTED_MESSAGE, initialBusinessDate, isDateKey, dateNavigationTarget, DATE_PICK_HINT,
-  ADJUSTMENT_FIELDS, unsignedAdjustmentProblem, splitCheck, savedAsText, READ_ONLY_INPUT, SYSTEM_GENERATED_HINT, NOT_GENERATED, revenueDocumentReferences, collectionNumberOf,
+  ADJUSTMENT_FIELDS, unsignedAdjustmentProblem, splitCheck, READ_ONLY_INPUT, SYSTEM_GENERATED_HINT, NOT_GENERATED, revenueDocumentReferences, collectionNumberOf,
 } from '../../lib/dsrEntry';
 
 const toNumber = (v) => (v === '' || v === undefined ? 0 : Number(v));
@@ -141,7 +141,8 @@ const DSREntry = () => {
   const [collectionOptions, setCollectionOptions] = useState([]); // what the server says can be newly selected: active Collection Master modes of this DSR's template
   const [tips, setTips] = useState('');
   const [discounts, setDiscounts] = useState('');
-  const [adjustments, setAdjustments] = useState({ excessShortAmount: '', roundingOffAmount: '' }); // typed AMOUNT of the manual adjustments (no sign; display mode: the saved signed value)
+  // typed AMOUNT of the four manual adjustments (no sign: each field fixes its own, rule 2026-12-18)
+  const [adjustments, setAdjustments] = useState(() => Object.fromEntries(ADJUSTMENT_FIELDS.map((a) => [a.key, ''])));
   const [hasVariation, setHasVariation] = useState(false);
   const [variationRemarks, setVariationRemarks] = useState('');
   const [finalRemarks, setFinalRemarks] = useState('');
@@ -183,9 +184,8 @@ const DSREntry = () => {
           setCollectionView(initialCollectionView(gridCollectionRows(collectionRows(options, record.collections)), savedAmounts));
           setTips(record.tips ? String(record.tips) : '');
           setDiscounts(record.discountsComplimentary ? String(record.discountsComplimentary) : '');
-          // Editable: the amount only (the server sets the sign again on save). Display mode: the saved signed value, as the DSR view shows it.
-          const asText = (v) => signedAmountText(isEditableStatus(record.status) ? Math.abs(v || 0) : v);
-          setAdjustments({ excessShortAmount: asText(record.excessShortAmount), roundingOffAmount: asText(record.roundingOffAmount) });
+          // The amount of each field (a DSR saved before the four fields is read from its signed value: lib/adjustmentBox manualAmountOf).
+          setAdjustments(Object.fromEntries(Object.entries(manualAmountsOf(record)).map(([k, v]) => [k, signedAmountText(v)])));
           setHasVariation(record.hasVariation);
           setVariationRemarks(record.variationRemarks || '');
           setFinalRemarks(record.finalRemarks || '');
@@ -352,14 +352,15 @@ const DSREntry = () => {
   ].filter(([, cfg]) => cfg.visible && cfg.required).map(([key, cfg, value]) => ({ key, label: cfg.label, value }));
 
   // The manual adjustments this DSR's template shows. A saved non-zero amount stays visible (and editable) even if the template no longer shows the section.
-  const shownAdjustments = layout ? ADJUSTMENT_FIELDS.filter((a) => layout.layout?.[a.flag] || Number(existing?.record?.[a.key] || 0) !== 0) : [];
+  const manualField = (key) => ADJUSTMENT_BOX.fields.find((f) => f.id === key);
+  const shownAdjustments = layout ? ADJUSTMENT_FIELDS.filter((a) => layoutShows(layout.layout, manualField(a.key)) || manualAmountOf(existing?.record, manualField(a.key)) !== 0) : [];
   // The "Excess / Short & Adjustments" box (config/adjustmentBox.js): the manual adjustments above, Tips and Discounts by the template's switches, and the
   // Advance / Advance Adjust / Credit Sale collection modes this DSR offers (display mode: also those its template offered). Those modes stay in `collections`,
   // so Total Collection and the saved collections[] are exactly as before; they are only left out of the Collection grid.
   const boxFields = layout ? visibleBoxFields({
     layout: layout.layout,
     collectionCodes: [...collectionLines.map((m) => m.key), ...(readOnly ? (layout.layout?.collectionModes || []).map((m) => m.key) : [])],
-    saved: { excessShortAmount: existing?.record?.excessShortAmount, roundingOffAmount: existing?.record?.roundingOffAmount },
+    saved: existing?.record ? manualAmountsOf(existing.record) : {},
   }) : [];
   // The live value of each box field: the same form state its input shows.
   const boxValueOf = (f) => (f.kind === 'collection' ? collections[f.code] : f.kind === 'manual' ? adjustments[f.id] : f.id === 'tips' ? tips : discounts);
@@ -368,18 +369,18 @@ const DSREntry = () => {
   const boxShown = readOnly ? boxFields.filter((f) => { const n = Number(boxValueOf(f) || 0); return Number.isFinite(n) && n !== 0; }) : boxFields;
   const gridLines = gridCollectionRows(collectionLines);
   const today = businessTodayKey(); // re-read on every render, so a form left open past midnight IST moves on with the day
-  // All the adjustments against the Excess / Short (rules 2026-12-15 / 2026-12-16): checked live while editing a template that shows Manual / Rounding Off.
-  // Only the box's collection fields the template shows count (explainPartsOf); Tips does not.
+  // All the adjustments against the Excess / Short (rules 2026-12-16 / 2026-12-18): checked live while editing a template that shows any of the four
+  // manual fields. Only what the template shows counts (explainPartsOf): its box collection fields, Tips, and the manual fields, each with its fixed sign.
   const splitShown = !readOnly && shownAdjustments.length > 0;
-  const split = splitCheck(calc.excessShort, adjustments.excessShortAmount, adjustments.roundingOffAmount,
-    explainPartsOf(boxFields, (layout?.layout?.collectionModes || []).map((m) => m.key), (f) => collections[f.code]),
-    { manual: shownAdjustments.some((a) => a.key === 'excessShortAmount'), rounding: shownAdjustments.some((a) => a.key === 'roundingOffAmount') });
+  const split = splitCheck(calc.excessShort, explainPartsOf(boxFields, (layout?.layout?.collectionModes || []).map((m) => m.key), boxValueOf, layout?.layout));
+  const tipsShown = boxFields.some((f) => f.id === 'tips');
   const rules = {
     businessDate, today, outletId, taxProblems: calc.taxProblems, hasVariation, variationRemarks, revenueDocuments: revenueDocumentCount(documents), required,
-    adjustments: shownAdjustments.map((a) => ({ key: a.key, label: a.label, value: adjustments[a.key] })),
+    adjustments: [...shownAdjustments.map((a) => ({ key: a.key, label: a.label, value: adjustments[a.key] })), ...(tipsShown && !readOnly ? [{ key: 'tips', label: 'Tips', value: tips }] : [])],
     split: splitShown ? split : undefined,
     nonNegative: boxFields.filter((f) => f.kind === 'collection' && !f.signed).map((f) => ({ key: `col-${f.code}`, label: f.label, value: collections[f.code] })),
-    boxIssues: boxFieldIssues(boxFields.filter((f) => f.kind === 'collection'), (f) => collections[f.code], (f) => collectionRemarks[f.code]),
+    boxIssues: [...boxFieldIssues(boxFields.filter((f) => f.kind === 'collection'), (f) => collections[f.code], (f) => collectionRemarks[f.code]),
+      ...(readOnly ? [] : pairIssues(boxFields, boxValueOf))], // Manual Excess OR Manual Short; Rounding Off (+) OR (−)
     existing: editing ? null : found, // a NEW form cannot save a second DSR for an outlet + date that already has one
   };
   const issues = attempt ? entryIssues({ ...rules, forSubmit: attempt === 'submit' }) : [];
@@ -961,19 +962,12 @@ const DSREntry = () => {
                     const negative = nonNegativeProblem(collections[f.code], f.label);
                     return negative ? `${negative}.` : undefined;
                   }
-                  if (f.kind !== 'manual' || readOnly) return undefined;
-                  const live = unsignedAdjustmentProblem(adjustments[f.id], f.label);
+                  if ((f.kind !== 'manual' && f.id !== 'tips') || readOnly) return undefined;
+                  const live = unsignedAdjustmentProblem(boxValueOf(f), f.label);
                   return issueOf(f.id) || (live ? `${live}.` : undefined);
                 }}
-                noteOf={(f) => (f.kind === 'manual' && splitShown ? savedAsText(adjustments[f.id], split.rest / 100) : '')}
                 check={splitShown ? split : undefined}
-                // The Total adds Manual Excess / Short and Rounding Off with the sign they will be saved with.
-                totalValueOf={(f) => {
-                  const v = boxValueOf(f);
-                  if (f.kind !== 'manual' || readOnly || unsignedAdjustmentProblem(v, f.label)) return v;
-                  const n = Math.abs(Number(String(v ?? '').trim() || 0));
-                  return split.sign < 0 ? -n : n;
-                }}
+                // The box's Total row counts each manual field with its fixed sign.
                 remarkOf={(f) => collectionRemarks[f.code] ?? ''}
                 onRemarkChange={(f, v) => { setDirty(true); setCollectionRemarks((r) => ({ ...r, [f.code]: v })); }}
                 // Shown after Save / Submit was tried (or once the remark is too long), like the other required fields.

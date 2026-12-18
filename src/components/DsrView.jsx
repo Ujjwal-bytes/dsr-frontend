@@ -14,6 +14,9 @@ import { AdjustmentBoxView } from './AdjustmentBox';
 import { boxOfRecord, shownBoxFields, gridCollectionRows } from '../lib/adjustmentBox';
 import NoDsrView from './NoDsrView';
 import { isNoDsr } from '../lib/noDsr';
+import { PrintDsrButton } from './DsrPrint';
+import { useAuth } from '../context/AuthContext';
+import { canPrintDsr } from '../lib/dsrPrint';
 
 const Meta = ({ label, children, className = '' }) => (
   <div className={`min-w-0 ${className}`}>
@@ -53,6 +56,7 @@ export const ExcessShortValue = ({ value, className = '' }) => {
 // posted DSR to the users who may add one.
 // `onDeleteDocument(document)` (checker): shows a delete icon on the documents the server allows (data.documentsDeletable; never the last Revenue Document).
 const DsrView = ({ data, onDownload, onDocumentAdded, onDeleteDocument, correctionHint }) => {
+  const { user } = useAuth();
   // A No DSR declaration has no figures, lines or documents: its own view.
   if (isNoDsr(data.record)) return <NoDsrView data={data} correctionHint={correctionHint} />;
   const { record, details = [], attachments = [], taxColumns = [] } = data;
@@ -72,9 +76,12 @@ const DsrView = ({ data, onDownload, onDocumentAdded, onDeleteDocument, correcti
   const box = shownBoxFields(boxOfRecord(record));
   const timeline = dsrTimeline(record);
   const cols = hasItems ? 6 : 5;
+  const printable = canPrintDsr(user, record);
 
   return (
     <div className="space-y-6">
+      {/* Print (Outlet Maker, Corporate Checker, Admin; submitted or later): renders nothing otherwise */}
+      {printable && <div className="flex justify-end"><PrintDsrButton data={data} /></div>}
       {record.status === 'SENT_BACK' && (
         <div role="note" className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
           <MessageSquareWarning className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />

@@ -1,7 +1,7 @@
 // Header bell (lib/bellNotifications.js): who gets one, the badge, age text, and where each item and "View all" leads.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bellKind, bellBadge, ageText, itemStatus, itemTarget, viewAllTarget, bellLabel } from './bellNotifications.js';
+import { bellKind, bellBadge, ageText, itemStatus, itemTarget, viewAllTarget, bellLabel, panelPlacement } from './bellNotifications.js';
 import { roleHasPermission } from './access.js';
 
 const MAKER = { roleCode: 'OUTLET_MAKER', permissions: ['DSR_CREATE', 'DSR_READ', 'DSR_UPDATE', 'REPORT_READ'] };
@@ -63,4 +63,27 @@ test('each item opens its DSR (or SAP posting); "View all" opens the filtered li
   assert.equal(viewAllTarget({ key: 'sapFailed', range: null }, can(ADMIN)), '/admin/sap-postings?status=FAILED');
   assert.equal(viewAllTarget({ key: 'sapNeedsCheck', range: null }, can(ADMIN)), '/admin/sap-postings?status=NEEDS_CHECK');
   assert.equal(viewAllTarget({ key: 'sapPaused', range: null }, can(ADMIN)), null);
+});
+
+test('the panel stays on screen: full width under the header on phones, clamped under the bell from 640px', () => {
+  for (const vw of [360, 390]) {
+    const p = panelPlacement(vw, 800, { right: vw - 60, bottom: 62 }, 69);
+    assert.equal(p.mobile, true);
+    assert.deepEqual([p.left, p.width, p.left + p.width], [8, vw - 16, vw - 8]);
+    assert.equal(p.top, 73, 'just under the header');
+    assert.ok(p.maxHeight <= 800 * 0.7);
+  }
+  for (const vw of [768, 1024, 1440]) {
+    const p = panelPlacement(vw, 900, { right: vw - 120, bottom: 58 }, 69);
+    assert.equal(p.mobile, false);
+    assert.equal(p.width, 384);
+    assert.equal(p.left + p.width, vw - 120, 'right-aligned to the bell');
+    assert.ok(p.maxHeight <= 576);
+  }
+  // A bell near the left edge, or a narrow window: clamped to 8px margins, width at most viewport - 16px.
+  assert.equal(panelPlacement(1024, 900, { right: 100, bottom: 58 }, 69).left, 8);
+  const narrow = panelPlacement(650, 900, { right: 200, bottom: 58 }, 69);
+  assert.deepEqual([narrow.left, narrow.width], [8, 384]);
+  const tiny = panelPlacement(640, 400, { right: 630, bottom: 58 }, 69);
+  assert.ok(tiny.left >= 8 && tiny.left + tiny.width <= 632);
 });

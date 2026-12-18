@@ -109,12 +109,13 @@ export const glRowErrors = (errors = []) => (Array.isArray(errors) ? errors : []
 
 // ---- Excess / Short, Rounding Off and Tips mapping (Collection Master) ------------------------------------------------------------------------------------------
 // One company-wide mapping per adjustment, saved separately. "Post to outlet customer" (2026-12-15, lib/postingTarget.js): ticked = the outlet's customer, no GL /
-// customer; not ticked = a GL account or a customer, never both. Excess / Short and Rounding Off cannot be saved with nothing set (INCOMPLETE_MESSAGE); one saved
-// that way earlier stays as it is and shows as incomplete. Tips is not sent to SAP: it is a GL account or "Not set", never a customer.
+// customer; not ticked = a GL account or a customer, never both. Excess / Short, Rounding Off and Tips cannot be saved with nothing set (INCOMPLETE_MESSAGE); one saved
+// that way earlier stays as it is and shows as incomplete. Tips follows the same rule since 2026-12-18 (it is sent to SAP); `glOnly` (GL or "Not set", never
+// a customer) is kept for a mapping the server marks so, which none is now.
 // draft: { postToOutletCustomer, linkType: 'GL' | 'CUSTOMER' | 'NONE' (Tips only) | '', glCode, customerCode }. Both codes are kept while editing, so switching
 // the type back restores the earlier choice; only the chosen one is sent.
 export const LINK_TYPES = [{ value: 'GL', label: 'GL account' }, { value: 'CUSTOMER', label: 'Customer' }, { value: 'NONE', label: 'Not set' }];
-// Tips (mapping.glOnly): a GL account or Not set. The others: a GL account or a customer.
+// A glOnly mapping: a GL account or Not set. The others (all of them now): a GL account or a customer.
 export const linkTypesOf = (mapping = {}) => LINK_TYPES.filter((t) => (mapping.glOnly ? t.value !== 'CUSTOMER' : t.value !== 'NONE'));
 
 export const adjustmentDraftOf = (mapping = {}) => {

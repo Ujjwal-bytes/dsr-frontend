@@ -10,10 +10,11 @@ import { ADJUSTMENT_BOX } from '../config/adjustmentBox.js';
 import { collectionRows } from './dsrEntry.js';
 import { bundle, fwd } from './appRender.testutil.js';
 
-const ORDER = ['excessShortAmount', 'roundingOffAmount', 'tips', 'discountsComplimentary', 'advance', 'advanceAdjust', 'creditSale', 'creditSaleAdjust', 'otherAdjustment'];
+const MANUAL = ['manualExcessAmount', 'manualShortAmount', 'roundingOffPlusAmount', 'roundingOffMinusAmount'];
+const ORDER = [...MANUAL, 'tips', 'discountsComplimentary', 'advance', 'advanceAdjust', 'creditSale', 'creditSaleAdjust', 'otherAdjustment'];
 const ORDER_B = ORDER.filter((id) => id !== 'creditSaleAdjust' && id !== 'otherAdjustment'); // the test's Layout B offers neither
 const modes = (...keys) => keys.map((key) => ({ key, label: `label of ${key}` }));
-const ALL_ON = { showTips: true, showDiscounts: true, showExcessShort: true, showRoundingOff: true };
+const ALL_ON = { showTips: true, showDiscounts: true, showManualExcess: true, showManualShort: true, showRoundingOffPlus: true, showRoundingOffMinus: true };
 // As seeded: Layout B offers Advance Adjust and Tips, Layout A neither.
 const LAYOUT_B = { ...ALL_ON, collectionModes: modes('CASH', 'UPI', 'CREDIT_SALE', 'ADVANCE', 'ADVANCE_ADJUST') };
 const LAYOUT_A = { showDiscounts: true, collectionModes: modes('CASH', 'UPI', 'CREDIT_SALE', 'ADVANCE') };
@@ -33,30 +34,41 @@ const recordB = {
   netRevenue: 2500, totalTax: 125, grossRevenue: 2625, totalCollection: 2750.5, excessShort: 125.5,
 };
 
-test('one config: the 9 fields in the agreed order, the collection modes by code', () => {
+test('one config: the 11 fields in the agreed order, the collection modes by code', () => {
   assert.equal(ADJUSTMENT_BOX.title, 'Excess / Short & Adjustments');
   assert.deepEqual(ids(ADJUSTMENT_BOX.fields), ORDER);
-  assert.deepEqual(ADJUSTMENT_BOX.fields.map((f) => f.label), ['Manual Excess / Short', 'Rounding Off', 'Tips', 'Discounts / Complimentary', 'Advance', 'Advance Adjust', 'Credit Sale', 'Credit Sale Adjustment', 'Other Adjustment']);
+  assert.deepEqual(ADJUSTMENT_BOX.fields.map((f) => f.label), ['Manual Excess', 'Manual Short', 'Rounding Off (+)', 'Rounding Off (−)', 'Tips', 'Discounts / Complimentary', 'Advance', 'Advance Adjust', 'Credit Sale', 'Credit Sale Adjustment', 'Other Adjustment']);
   assert.deepEqual(boxCollectionCodes(), ['ADVANCE', 'ADVANCE_ADJUST', 'CREDIT_SALE', 'CREDIT_SALE_ADJUST', 'OTHER_ADJUSTMENT']);
   assert.deepEqual(ADJUSTMENT_BOX.fields.filter((f) => f.kind !== 'collection').map((f) => [f.id, f.flag]),
-    [['excessShortAmount', 'showExcessShort'], ['roundingOffAmount', 'showRoundingOff'], ['tips', 'showTips'], ['discountsComplimentary', 'showDiscounts']]);
+    [['manualExcessAmount', 'showManualExcess'], ['manualShortAmount', 'showManualShort'], ['roundingOffPlusAmount', 'showRoundingOffPlus'], ['roundingOffMinusAmount', 'showRoundingOffMinus'], ['tips', 'showTips'], ['discountsComplimentary', 'showDiscounts']]);
+  // fixed signs (rule 2026-12-18); Tips counts + in the Excess / Short check
+  assert.deepEqual(ADJUSTMENT_BOX.fields.filter((f) => f.kind === 'manual').map((f) => [f.id, f.sign, f.net, f.legacyFlag]), [
+    ['manualExcessAmount', 1, 'excessShortAmount', 'showExcessShort'], ['manualShortAmount', -1, 'excessShortAmount', 'showExcessShort'],
+    ['roundingOffPlusAmount', 1, 'roundingOffAmount', 'showRoundingOff'], ['roundingOffMinusAmount', -1, 'roundingOffAmount', 'showRoundingOff'],
+  ]);
+  assert.equal(ADJUSTMENT_BOX.fields.find((f) => f.id === 'tips').explainSign, 1);
+  assert.doesNotMatch(ADJUSTMENT_BOX.fields.find((f) => f.id === 'tips').hint, /reference only/);
 });
 
 test('template rules hide / show each field; nothing shown hides the whole box', () => {
   const codesB = LAYOUT_B.collectionModes.map((m) => m.key);
   assert.deepEqual(ids(visibleBoxFields({ layout: LAYOUT_B, collectionCodes: codesB })), ORDER_B);
   assert.deepEqual(ids(visibleBoxFields({ layout: LAYOUT_A, collectionCodes: LAYOUT_A.collectionModes.map((m) => m.key) })), ['discountsComplimentary', 'advance', 'creditSale']);
-  for (const flag of ['showTips', 'showDiscounts', 'showExcessShort', 'showRoundingOff']) {
+  for (const flag of ['showTips', 'showDiscounts', 'showManualExcess', 'showManualShort', 'showRoundingOffPlus', 'showRoundingOffMinus']) {
     const off = ids(visibleBoxFields({ layout: { ...ALL_ON, [flag]: false }, collectionCodes: codesB }));
     const field = ADJUSTMENT_BOX.fields.find((f) => f.flag === flag).id;
     assert.ok(!off.includes(field), `${flag} off hides ${field}`);
-    assert.equal(off.length, 6);
+    assert.equal(off.length, ORDER_B.length - 1);
   }
   for (const code of boxCollectionCodes()) {
     const field = ADJUSTMENT_BOX.fields.find((f) => f.code === code).id;
     assert.ok(!ids(visibleBoxFields({ layout: ALL_ON, collectionCodes: codesB.filter((c) => c !== code) })).includes(field), `${code} not offered hides ${field}`);
   }
   assert.deepEqual(visibleBoxFields({ layout: {}, collectionCodes: ['CASH', 'UPI'] }), [], 'nothing visible: the box is hidden');
+  // a template saved before the four fields: its old switch shows both fields of the pair; a new switch wins over it
+  assert.deepEqual(ids(visibleBoxFields({ layout: { showExcessShort: true } })), ['manualExcessAmount', 'manualShortAmount']);
+  assert.deepEqual(ids(visibleBoxFields({ layout: { showRoundingOff: true } })), ['roundingOffPlusAmount', 'roundingOffMinusAmount']);
+  assert.deepEqual(ids(visibleBoxFields({ layout: { showRoundingOff: true, showRoundingOffPlus: false, showRoundingOffMinus: true } })), ['roundingOffMinusAmount']);
   // The hint names only what is shown.
   assert.equal(boxHint(visibleBoxFields({ layout: LAYOUT_B, collectionCodes: codesB })), 'Advance, Advance Adjust and Credit Sale are not added to Total Collection. The other amounts are recorded for reference and are not part of any total.');
   assert.equal(boxHint(visibleBoxFields({ layout: {}, collectionCodes: ['ADVANCE', 'CREDIT_SALE'] })), 'Advance and Credit Sale are not added to Total Collection.');
@@ -64,7 +76,7 @@ test('template rules hide / show each field; nothing shown hides the whole box',
 });
 
 test('a saved non-zero manual adjustment stays visible; Tips / Discounts follow the template on the form and also show a saved amount in views', () => {
-  assert.deepEqual(ids(visibleBoxFields({ layout: {}, saved: { roundingOffAmount: 0.3 } })), ['roundingOffAmount']);
+  assert.deepEqual(ids(visibleBoxFields({ layout: {}, saved: { roundingOffPlusAmount: 0.3 } })), ['roundingOffPlusAmount']);
   assert.deepEqual(ids(visibleBoxFields({ layout: {}, saved: { tips: 5 } })), [], 'entry form: Tips only when the template shows it (as before)');
   assert.deepEqual(ids(visibleBoxFields({ layout: {}, saved: { tips: 5 }, keepSavedReference: true })), ['tips'], 'views: a saved Tips is never hidden (as before)');
   assert.deepEqual(ids(visibleBoxFields({ layout: {}, saved: { ADVANCE: 7 } })), ['advance'], 'a saved Advance is never hidden');
@@ -89,10 +101,10 @@ export const box = (fields, values, totalValueOf) => renderToStaticMarkup(<Adjus
   const grid = mod.grid(gridCollectionRows(rows));
   assert.doesNotMatch(grid, /col-ADVANCE|col-CREDIT_SALE|col-ADVANCE_ADJUST/);
   assert.match(grid, /id="col-CASH"/);
-  const html = mod.box(visibleBoxFields({ layout: LAYOUT_B, collectionCodes: rows.map((r) => r.key) }), { ADVANCE: '12', tips: '3', excessShortAmount: '-1' });
-  const order = ['id="esa"', 'id="roa"', 'id="tips"', 'id="disc"', 'id="col-ADVANCE"', 'id="col-ADVANCE_ADJUST"', 'id="col-CREDIT_SALE"'].map((x) => html.indexOf(x));
-  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), `all 7 inputs, in order: ${order}`);
-  assert.match(html, /id="esa" type="text"/, 'Manual Excess / Short stays a text input, so a typed minus sign gets its message (rule 2026-12-15)');
+  const html = mod.box(visibleBoxFields({ layout: LAYOUT_B, collectionCodes: rows.map((r) => r.key) }), { ADVANCE: '12', tips: '3', manualShortAmount: '-1' });
+  const order = ['id="mea"', 'id="msa"', 'id="rop"', 'id="rom"', 'id="tips"', 'id="disc"', 'id="col-ADVANCE"', 'id="col-ADVANCE_ADJUST"', 'id="col-CREDIT_SALE"'].map((x) => html.indexOf(x));
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), `all 9 inputs, in order: ${order}`);
+  for (const id of ['mea', 'msa', 'rop', 'rom']) assert.match(html, new RegExp(`id="${id}" type="text"`), 'a manual field stays a text input, so a typed minus sign gets its message');
   assert.match(html, /id="col-ADVANCE" type="number"[^>]*min="0"/, 'Advance stays a non-negative amount');
   assert.match(html, /id="tips" type="number"[^>]*value="3"/);
 
@@ -129,7 +141,7 @@ test('the summary break-up is gone everywhere', () => {
 
 test('read-only views (DSR List "View", checker review) show the same box with the saved values, in the same order, and no break-up', async () => {
   assert.deepEqual(boxOfRecord(recordB).map((f) => [f.id, f.value]),
-    [['excessShortAmount', -4.5], ['roundingOffAmount', 0.25], ['tips', 75], ['discountsComplimentary', 20], ['advance', 250.5], ['advanceAdjust', 300], ['creditSale', 1200]]);
+    [['manualExcessAmount', 0], ['manualShortAmount', 4.5], ['roundingOffPlusAmount', 0.25], ['roundingOffMinusAmount', 0], ['tips', 75], ['discountsComplimentary', 20], ['advance', 250.5], ['advanceAdjust', 300], ['creditSale', 1200]]);
   const a = boxOfRecord({ templateSnapshot: { layout: LAYOUT_A }, collections: [{ modeKey: 'CASH', amount: 5 }] });
   assert.deepEqual(a.map((f) => [f.id, f.value]), [['discountsComplimentary', 0], ['advance', 0], ['creditSale', 0]], 'Layout A: offered but empty shows 0');
   assert.deepEqual(boxOfRecord({ templateSnapshot: { layout: {} }, collections: [] }), [], 'old DSR: no box');
@@ -145,7 +157,8 @@ export const view = (record) => renderToStaticMarkup(<DsrView data={{ record, de
   assert.ok(html.includes('data-testid="adjustment-box"'));
   assert.match(html, /Excess \/ Short &amp; Adjustments/);
   let at = 0;
-  for (const [id, shown] of [['excessShortAmount', '-4.50'], ['roundingOffAmount', '0.25'], ['tips', '75.00'], ['discountsComplimentary', '20.00'], ['advance', '250.50'], ['advanceAdjust', '300.00'], ['creditSale', '1,200.00']]) {
+  // recordB was saved before the four fields (signed -4.50 / 0.25): read as Manual Short 4.50 and Rounding Off (+) 0.25
+  for (const [id, shown] of [['manualShortAmount', '4.50'], ['roundingOffPlusAmount', '0.25'], ['tips', '75.00'], ['discountsComplimentary', '20.00'], ['advance', '250.50'], ['advanceAdjust', '300.00'], ['creditSale', '1,200.00']]) {
     const m = box.slice(at).match(new RegExp(`data-field="${id}"[\\s\\S]*?<dd[^>]*>([^<]*)</dd>`));
     assert.ok(m, `${id} in the box, in order`);
     assert.equal(m[1], shown, id);
@@ -160,7 +173,7 @@ export const view = (record) => renderToStaticMarkup(<DsrView data={{ record, de
   assert.equal((html.match(/>Tips</g) || []).length, 1);
 });
 
-test('summary boxes show totals only: Manual Excess / Short and Rounding Off appear only in the Excess / Short & Adjustments box', async () => {
+test('summary boxes show totals only: the manual fields appear only in the Excess / Short & Adjustments box', async () => {
   // Entry form summary (also the maker's display mode): no adjustment lines.
   const entry = read('../pages/outlet/DSREntry.jsx');
   const aside = entry.slice(entry.indexOf('aria-label="DSR summary"'), entry.indexOf('Before you {submitLabel'));
@@ -175,10 +188,8 @@ export const view = (record) => renderToStaticMarkup(<DsrView data={{ record, de
   const html = mod.view(recordB);
   const box = html.slice(html.indexOf('data-testid="adjustment-box"'));
   const outside = html.slice(0, html.indexOf('data-testid="adjustment-box"'));
-  for (const label of ['Manual Excess / Short', 'Rounding Off']) {
-    assert.doesNotMatch(outside, new RegExp(label), `${label} not in the summary or elsewhere`);
-    assert.equal((box.match(new RegExp(`>${label}<`, 'g')) || []).length, 1, `${label} once, in the box`);
-  }
+  for (const label of ['Manual Short', 'Rounding Off']) assert.doesNotMatch(outside, new RegExp(label), `${label} not in the summary or elsewhere`);
+  for (const label of ['>Manual Short<', '>Rounding Off (+)<']) assert.equal(box.split(label).length - 1, 1, `${label} once, in the box`);
 });
 
 // ---- One "Total" row at the bottom of the box (display only) -----------------------------------------------------------------------------------------------------
@@ -202,16 +213,17 @@ test('the Total row comes from the one config; the old subtotal groups are gone'
 });
 
 test('one total of ALL visible fields, signed: Layout B (all 7) vs Layout A (Discounts, Advance, Credit Sale)', () => {
-  // Manual Excess / Short and Rounding Off are typed as amounts (rule 2026-12-15); the form gives the Total their sign (totalValueOf, below).
-  const typed = { ADVANCE: '100', ADVANCE_ADJUST: '25.5', CREDIT_SALE: '1000', excessShortAmount: '4.5', roundingOffAmount: '0.25', tips: '75', discountsComplimentary: '20' };
+  // The manual fields are typed as amounts; the Total counts each with its fixed sign (rule 2026-12-18).
+  const typed = { ADVANCE: '100', ADVANCE_ADJUST: '25.5', CREDIT_SALE: '1000', manualExcessAmount: '4.5', roundingOffPlusAmount: '0.25', tips: '75', discountsComplimentary: '20' };
   // 4.5 + 0.25 + 75 + 20 + 100 + 25.5 + 1000
   assert.equal(totalOf(LAYOUT_B, typed), 1225.25);
   // Layout A: hidden fields are not counted even though typed values exist: 20 + 100 + 1000.
   assert.equal(totalOf(LAYOUT_A, typed), 1120);
   // A typed minus sign is invalid there now; never -0; blank means 0; summed in paise.
-  assert.equal(totalOf(LAYOUT_B, { excessShortAmount: '500', roundingOffAmount: '0.5', ADVANCE: '100' }), 600.5);
-  assert.equal(totalOf(LAYOUT_B, { excessShortAmount: '-500', ADVANCE: '100' }), null);
-  assert.ok(Object.is(totalOf(LAYOUT_B, { excessShortAmount: '0', roundingOffAmount: '' }), 0));
+  assert.equal(totalOf(LAYOUT_B, { manualExcessAmount: '500', roundingOffPlusAmount: '0.5', ADVANCE: '100' }), 600.5);
+  assert.equal(totalOf(LAYOUT_B, { manualShortAmount: '500', roundingOffMinusAmount: '0.5', ADVANCE: '100' }), -400.5, 'the minus fields reduce it');
+  assert.equal(totalOf(LAYOUT_B, { manualShortAmount: '-500', ADVANCE: '100' }), null);
+  assert.ok(Object.is(totalOf(LAYOUT_B, { manualExcessAmount: '0', roundingOffMinusAmount: '' }), 0));
   assert.equal(totalOf(LAYOUT_B, {}), 0);
   assert.equal(totalOf(LAYOUT_B, { ADVANCE: '0.1', CREDIT_SALE: '0.2' }), 0.3);
 });
@@ -222,12 +234,12 @@ test('no visible field: no Total row', () => {
 });
 
 test('an invalid value in ANY field shows the Total as "—" (null) until fixed', () => {
-  const base = { ADVANCE: '100', CREDIT_SALE: '50', excessShortAmount: '2', tips: '5' };
+  const base = { ADVANCE: '100', CREDIT_SALE: '50', manualExcessAmount: '2', tips: '5' };
   for (const [key, bad] of [
-    ['excessShortAmount', 'abc'], ['excessShortAmount', '-'], ['excessShortAmount', '-2'], ['roundingOffAmount', '-0.4'], ['roundingOffAmount', '1.234'], ['tips', '-5'], ['discountsComplimentary', '1e3'],
+    ['manualExcessAmount', 'abc'], ['manualExcessAmount', '-'], ['manualShortAmount', '-2'], ['roundingOffPlusAmount', '-0.4'], ['roundingOffMinusAmount', '1.234'], ['tips', '-5'], ['discountsComplimentary', '1e3'],
     ['ADVANCE', '-1'], ['ADVANCE_ADJUST', 'x'], ['CREDIT_SALE', '10.001'],
   ]) assert.equal(totalOf(LAYOUT_B, { ...base, [key]: bad }), null, `${key}=${bad}`);
-  assert.equal(totalOf(LAYOUT_B, { ...base, excessShortAmount: '2.50' }), 157.5, 'fixed: the total is back');
+  assert.equal(totalOf(LAYOUT_B, { ...base, manualExcessAmount: '2.50' }), 157.5, 'fixed: the total is back');
   // An invalid value in a field the template hides does not matter (it is not in the box).
   assert.equal(totalOf(LAYOUT_A, { ...base, tips: 'abc' }), 150);
 });
@@ -235,7 +247,7 @@ test('an invalid value in ANY field shows the Total as "—" (null) until fixed'
 test('entry form box: the Total row under the inputs follows the typed values on every render (live), "—" for an invalid value, minus sign and Indian grouping', async () => {
   const mod = await bundle(BOX_RENDER);
   const fieldsB = visibleBoxFields({ layout: LAYOUT_B, collectionCodes: codesOf(LAYOUT_B) });
-  const first = mod.box(fieldsB, { ADVANCE: '100000', CREDIT_SALE: '23456.7', excessShortAmount: '10.5', roundingOffAmount: '0.25' });
+  const first = mod.box(fieldsB, { ADVANCE: '100000', CREDIT_SALE: '23456.7', manualExcessAmount: '10.5', roundingOffPlusAmount: '0.25' });
   assert.ok(first.indexOf('data-testid="adjustment-box-total"') > first.indexOf('id="col-CREDIT_SALE"'), 'under the inputs');
   assert.match(first, /<dl class="[^"]*border-t[^"]*"[^>]*data-testid="adjustment-box-total"/, 'under a thin divider');
   assert.equal(totalCell(first), '1,23,467.45');
@@ -243,12 +255,11 @@ test('entry form box: the Total row under the inputs follows the typed values on
   assert.equal((first.match(/data-testid="adjustment-box-total"/g) || []).length, 1, 'exactly one total row');
   assert.doesNotMatch(first, OLD_ROWS, 'old subtotal rows are gone');
   // The user types: Advance changes, Tips gets a value -> the total changes.
-  assert.equal(totalCell(mod.box(fieldsB, { ADVANCE: '100', CREDIT_SALE: '23456.7', excessShortAmount: '10.5', roundingOffAmount: '0.25', tips: '10' })), '23,577.45');
-  // Negative total: minus sign. The form adds Manual Excess / Short with the sign it will be saved with (a Short: negative), as DSREntry's totalValueOf does.
-  const asShort = (f) => (f.kind === 'manual' ? -Number({ excessShortAmount: '1234567.5' }[f.id] || 0) : ({ ADVANCE: '7' })[f.code || f.id]);
-  assert.equal(totalCell(mod.box(fieldsB, { excessShortAmount: '1234567.5', ADVANCE: '7' }, asShort)), '-12,34,560.50');
+  assert.equal(totalCell(mod.box(fieldsB, { ADVANCE: '100', CREDIT_SALE: '23456.7', manualExcessAmount: '10.5', roundingOffPlusAmount: '0.25', tips: '10' })), '23,577.45');
+  // Negative total: minus sign. Manual Short counts with its fixed − sign.
+  assert.equal(totalCell(mod.box(fieldsB, { manualShortAmount: '1234567.5', ADVANCE: '7' })), '-12,34,560.50');
   // Mid-typing an invalid amount: "—".
-  assert.equal(totalCell(mod.box(fieldsB, { ADVANCE: '100', excessShortAmount: '-' })), '—');
+  assert.equal(totalCell(mod.box(fieldsB, { ADVANCE: '100', manualExcessAmount: '-' })), '—');
   // Layout A: Discounts + Advance + Credit Sale only (Advance Adjust and Tips are not shown, so not counted).
   const fieldsA = visibleBoxFields({ layout: LAYOUT_A, collectionCodes: codesOf(LAYOUT_A) });
   assert.equal(totalCell(mod.box(fieldsA, { ADVANCE: '1', ADVANCE_ADJUST: '99', CREDIT_SALE: '2', tips: '50', discountsComplimentary: '3' })), '6.00');
@@ -295,7 +306,7 @@ test('shownBoxFields keeps only non-zero amounts, in order; blank and 0 (and -0)
   const f = (id, value) => ({ id, value });
   assert.deepEqual(shownBoxFields([f('a', 0), f('b', -4.5), f('c', -0), f('d', 0.01), f('e', 0)]).map((x) => x.id), ['b', 'd']);
   assert.deepEqual(shownBoxFields([]), []);
-  assert.deepEqual(boxOfRecord(recordB).length, 7, 'boxOfRecord itself is unchanged (still every visible field, 0 when empty)');
+  assert.deepEqual(boxOfRecord(recordB).length, 9, 'boxOfRecord itself is unchanged (still every visible field, 0 when empty)');
 });
 
 test('DSR view: only the adjustments with a value, with label, amount and "Posts to"; Total only then; no section when none; entry form unchanged', async () => {
@@ -304,13 +315,13 @@ test('DSR view: only the adjustments with a value, with label, amount and "Posts
   // One or two adjustments: Rounding Off (with its account) and Credit Sale; every other field is 0 or blank.
   const two = mod.view({
     ...recordB, collections: [{ modeKey: 'CASH', amount: 1000 }, { modeKey: 'CREDIT_SALE', amount: 1200 }, { modeKey: 'ADVANCE', amount: 0 }],
-    tips: 0, discountsComplimentary: null, excessShortAmount: 0, roundingOffAmount: 0.25, roundingOffGlCode: 'GL4001',
+    tips: 0, discountsComplimentary: null, manualExcessAmount: 0, manualShortAmount: 0, roundingOffPlusAmount: 0.25, roundingOffMinusAmount: 0, roundingOffGlCode: 'GL4001',
   });
   const box = two.slice(two.indexOf('data-testid="adjustment-box"'));
-  assert.deepEqual(fieldsOf(box), ['roundingOffAmount', 'creditSale']);
-  assert.match(box, />Rounding Off<[\s\S]*?Posts to: GL4001[\s\S]*?<dd[^>]*>0\.25<\/dd>/);
+  assert.deepEqual(fieldsOf(box), ['roundingOffPlusAmount', 'creditSale']);
+  assert.match(box, />Rounding Off \(\+\)<[\s\S]*?Posts to: GL4001[\s\S]*?<dd[^>]*>0\.25<\/dd>/);
   assert.match(box, />Credit Sale<[\s\S]*?<dd[^>]*>1,200\.00<\/dd>/);
-  assert.doesNotMatch(box, />Tips<|>Advance<|>Manual Excess \/ Short</);
+  assert.doesNotMatch(box, />Tips<|>Advance<|>Manual Excess<|>Manual Short<|>Rounding Off \(−\)</);
   assert.equal(totalCell(box), '1,200.25');
   // Collection is unchanged: the saved Total collection, and Cash only.
   assert.match(two, /Total collection[\s\S]*?2,750\.50/);
@@ -319,7 +330,7 @@ test('DSR view: only the adjustments with a value, with label, amount and "Posts
   assert.doesNotMatch(none, /data-testid="adjustment-box"|adjustment-box-total|Excess \/ Short &amp; Adjustments/);
   // Entry form: every visible field, zeros and blanks included.
   const form = mod.box(visibleBoxFields({ layout: LAYOUT_B, collectionCodes: codesOf(LAYOUT_B) }), {});
-  assert.equal(fieldsOf(form).length, 7);
+  assert.equal(fieldsOf(form).length, 9);
 });
 
 // 2026-12-13: no box field is in Total Collection (rule of 2026-12-11), so no Collection note may say otherwise, in the view or on the entry form.

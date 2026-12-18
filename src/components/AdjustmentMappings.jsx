@@ -10,9 +10,9 @@ import { POST_TO_OUTLET_HINT } from '../lib/postingTarget';
 import IncompleteBadge from './IncompleteBadge';
 
 // Collection Master → "Excess / Short, Rounding Off and Tips": the company-wide mapping of each DSR adjustment, with the same "Post to outlet customer" checkbox and
-// Customer / GL pickers as a collection mode (2026-12-15): ticked = the outlet's customer; not ticked = a GL account or a customer, never both. Excess / Short and
-// Rounding Off cannot be saved with nothing set; one saved that way earlier shows an "Incomplete" badge until it is filled. Tips (mapping.glOnly) is not sent to
-// SAP: a GL account or Not set, never a customer.
+// Customer / GL pickers as a collection mode (2026-12-15): ticked = the outlet's customer; not ticked = a GL account or a customer, never both. None of them
+// (Tips too since 2026-12-18, when Tips started to be sent to SAP) can be saved with nothing set; one saved that way earlier shows an "Incomplete" badge until
+// it is filled. (mapping.glOnly, a GL-only mapping, is no longer sent by the server for any type.)
 // One card per adjustment, saved separately (each is its own record on the server, with its own stale-save check). The Tips and Rounding Off links are copied into
 // each DSR when it is saved; no DSR total reads them, and they are never collection modes.
 const AdjustmentCard = ({ mapping, options, canUpdate, onSaved }) => {
@@ -154,7 +154,7 @@ const AdjustmentMappings = () => {
       <h2 id="adj-heading" className="text-section font-semibold text-slate-900">Excess / Short, Rounding Off and Tips</h2>
       <p className="mt-1 text-helper text-slate-500">
         The same for the whole company. Each one either posts to the outlet&apos;s own customer (Post to outlet customer), or is linked to one GL account or one
-        customer, never both. Excess / Short and Rounding Off cannot be saved with nothing set. Tips is not sent to SAP: a GL account or nothing, never a customer.
+        customer, never both. None can be saved with nothing set. Tips, Rounding Off (+) and Rounding Off (−) are posted to SAP on these accounts.
         These are not collection modes: they are never offered in a template or added to a DSR&apos;s collection, and they never change a DSR total.
         When a DSR is saved it keeps a copy of the Tips and Rounding Off GL, so a change here applies to DSRs saved from now on; submitted and posted DSRs keep theirs.
       </p>

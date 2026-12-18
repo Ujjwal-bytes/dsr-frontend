@@ -36,8 +36,8 @@ const NO_SPINNER = '[appearance:textfield] [&::-webkit-inner-spin-button]:appear
 // field's validation message; `notOffered(f)` is true for a saved collection mode that the template no longer offers. `accountOf(f)` is the account the
 // save will copy (Tips, Rounding Off; lib/adjustmentBox mappingAccount), shown under the field.
 // A field with `remark` (Other Adjustment) also has a text input under the amount: `remarkOf(f)` its text, `onRemarkChange(f, text)`, `remarkErrorOf(f)`.
-// A `signed` field takes a negative amount too. Below the inputs, the Total row follows what is typed, live (`totalValueOf`: the value the Total adds, e.g.
-// Manual Excess / Short with the sign it will be saved with; default valueOf). `noteOf(f)`: a line under the field ("Saved as −1,000.00 (Short)"); `check`:
+// A `signed` field takes a negative amount too. Below the inputs, the Total row follows what is typed, live (`totalValueOf`: the value the Total adds;
+// default valueOf; a manual field counts with its fixed sign, lib/adjustmentBox boxTotal). `noteOf(f)`: an optional line under the field; `check`:
 // lib/dsrEntry splitCheck, shown under the fields: each adjustment that explains the Excess / Short with its sign, their total, the Excess / Short and what is
 // still unexplained, then the message.
 export const AdjustmentBoxFields = ({

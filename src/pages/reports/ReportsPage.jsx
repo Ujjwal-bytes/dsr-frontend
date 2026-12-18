@@ -22,6 +22,7 @@ import { DATE_REQUIRED_MESSAGE, NO_RECORDS_FOR_DATE } from '../../lib/dateGate';
 import { revenueDocumentReferences } from '../../lib/dsrEntry';
 import { NoDsrTag } from '../../components/NoDsrView';
 import { isNoDsr } from '../../lib/noDsr';
+import { ADJUSTMENT_BOX } from '../../config/adjustmentBox';
 
 // Day-wise rows that are not DSRs: a Missing outlet day (no record at all) or a No DSR declaration. Neither has amounts or counts in a total.
 const notDsr = (r) => r.missing === true || isNoDsr(r);
@@ -51,9 +52,9 @@ const amountCols = [
     header: 'Excess / Short', align: 'right',
     cell: (r) => <span className={r.excessShort < 0 ? 'text-rose-700' : r.excessShort > 0 ? 'text-primary-700' : ''}>{num(r.excessShort)}</span>,
   },
-  // Manually entered adjustments: shown beside the totals, never part of them (0 for DSRs saved before they existed).
-  { header: 'Manual Excess / Short', align: 'right', cell: (r) => num(r.excessShortAmount || 0) },
-  { header: 'Rounding Off', align: 'right', cell: (r) => num(r.roundingOffAmount || 0) },
+  // Manually entered adjustments, by name (rule 2026-12-18; the server reads a DSR saved before the four fields from its signed values): shown beside the
+  // totals, never part of them.
+  ...ADJUSTMENT_BOX.fields.filter((f) => f.kind === 'manual').map((f) => ({ header: f.label, align: 'right', cell: (r) => num(r[f.id] || 0) })),
 ];
 const statusCols = [
   { header: 'Saved', align: 'right', savedOnly: true, cell: (r) => r.savedCount },

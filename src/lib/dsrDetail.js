@@ -1,5 +1,7 @@
 // DSR detail view helpers (pure, unit-tested): the workflow history as readable events, and excess / short as words, so the
 // difference never relies on colour alone. Display only: nothing here changes a stored value.
+import { ADJUSTMENT_BOX } from '../config/adjustmentBox.js';
+import { layoutShows, manualAmountOf } from './adjustmentBox.js';
 
 export const EVENT_LABELS = {
   CREATED: 'Created',
@@ -58,15 +60,16 @@ export const excessShort = (value) => {
   return { v: 0, word: 'Balanced', tone: 'balanced' };
 };
 
-// The manual adjustments a DSR view shows: those its frozen template turns on, and any with a saved non-zero amount (so nothing recorded is ever hidden).
-// An old DSR (snapshot without the flags, amounts missing) shows none. [{ key, label, value }]
+// The manual adjustments a DSR view shows, by name (rule 2026-12-18: Manual Excess, Manual Short, Rounding Off (+), Rounding Off (−)): those its frozen
+// template turns on, and any with a saved non-zero amount (so nothing recorded is ever hidden). A DSR saved before the four fields is read from its signed
+// values (lib/adjustmentBox manualAmountOf; its old switch shows both fields of the pair). An old DSR (no flags, no amounts) shows none.
+// [{ key, label, value }]: value is the amount (0 or positive); the label carries the sign.
 export const dsrAdjustments = (record = {}) => {
   const layout = record?.templateSnapshot?.layout || {};
-  return [
-    { key: 'excessShortAmount', flag: 'showExcessShort', label: 'Manual Excess / Short' },
-    { key: 'roundingOffAmount', flag: 'showRoundingOff', label: 'Rounding Off' },
-  ].filter((a) => layout[a.flag] === true || Number(record?.[a.key] || 0) !== 0)
-    .map((a) => ({ key: a.key, label: a.label, value: Number(record?.[a.key] || 0) }));
+  return ADJUSTMENT_BOX.fields.filter((f) => f.kind === 'manual')
+    .map((f) => ({ f, value: manualAmountOf(record, f) }))
+    .filter(({ f, value }) => layoutShows(layout, f) || value !== 0)
+    .map(({ f, value }) => ({ key: f.id, label: f.label, value }));
 };
 
 // Fiscal year of a DSR, April-March, named by its start year (as SAP returns it: 01 Dec 2026 -> 2026, 15 Feb 2027 -> 2026). SAP's own value once the DSR

@@ -46,16 +46,16 @@ test('a complete DSR has no issues for save or submit', () => {
   assert.deepStrictEqual(entryIssues({ ...ok, forSubmit: true }), []);
 });
 
-test('Credit Sale, Advance and Advance Adjust accept only zero or a positive amount; so does Manual Excess / Short (its sign comes from the Short / Excess)', () => {
+test('Credit Sale, Advance and Advance Adjust accept only zero or a positive amount; so do the manual fields (each fixes its own sign)', () => {
   assert.deepStrictEqual(['', '0', '500', 12.5, undefined].map((v) => nonNegativeProblem(v, 'Credit Sale')), ['', '', '', '', '']);
   assert.strictEqual(nonNegativeProblem('-1', 'Credit Sale'), 'Credit Sale cannot be negative: enter 0 or a positive amount');
   const issues = entryIssues({
     ...ok,
     nonNegative: [{ key: 'col-CREDIT_SALE', label: 'Credit Sale', value: '-500' }, { key: 'col-ADVANCE', label: 'Advance', value: '300' }],
-    adjustments: [{ key: 'excessShortAmount', label: 'Manual Excess / Short', value: '-2' }],
+    adjustments: [{ key: 'manualShortAmount', label: 'Manual Short', value: '-2' }],
   });
   assert.deepStrictEqual(issues, [
-    { key: 'excessShortAmount', message: 'Manual Excess / Short: enter the amount without a minus sign. The sign is set from the Short / Excess.' },
+    { key: 'manualShortAmount', message: 'Manual Short: enter the amount without a minus sign. The sign is fixed by the field.' },
     { key: 'col-CREDIT_SALE', message: 'Credit Sale cannot be negative: enter 0 or a positive amount.' },
   ]);
 });
@@ -221,64 +221,66 @@ test('the DSR entry form has no WBS field and never sends a WBS (the server copi
   assert.strictEqual(lib.WBS_HINT, undefined);
 });
 
-test('Manual Excess / Short and Rounding Off: amounts only, sign from the Short / Excess, live note and check; a mismatch blocks Save and Submit (rule 2026-12-15)', async () => {
-  const { unsignedAdjustmentProblem, splitCheck, savedAsText, SPLIT_KEY, entryIssues: issuesOf } = await import('./dsrEntry.js');
-  // a typed minus sign is refused with a clear message; 0 / positive / 2 decimals are fine
-  assert.strictEqual(unsignedAdjustmentProblem('-1000', 'Manual Excess / Short'), 'Manual Excess / Short: enter the amount without a minus sign. The sign is set from the Short / Excess');
-  assert.strictEqual(unsignedAdjustmentProblem('-', 'Rounding Off'), 'Rounding Off: enter the amount without a minus sign. The sign is set from the Short / Excess');
+test('the Excess / Short fields (rule 2026-12-18): amounts only with a fixed sign, one field of a pair, every shown adjustment explains the Excess / Short', async () => {
+  const { unsignedAdjustmentProblem, splitCheck, SPLIT_KEY, entryIssues: issuesOf } = await import('./dsrEntry.js');
+  const { explainPartsOf, pairIssues, visibleBoxFields } = await import('./adjustmentBox.js');
+  const { ADJUSTMENT_BOX } = await import('../config/adjustmentBox.js');
+  // a typed minus sign is refused with a clear message, for all five; 0 / positive / 2 decimals are fine
+  for (const label of ['Manual Excess', 'Manual Short', 'Rounding Off (+)', 'Rounding Off (−)', 'Tips']) {
+    assert.strictEqual(unsignedAdjustmentProblem('-1000', label), `${label}: enter the amount without a minus sign. The sign is fixed by the field`);
+    assert.strictEqual(unsignedAdjustmentProblem('-', label), `${label}: enter the amount without a minus sign. The sign is fixed by the field`);
+  }
   assert.deepStrictEqual(['', '0', '1000', '0.40', ' 7 '].map((v) => unsignedAdjustmentProblem(v, 'X')), ['', '', '', '', '']);
   assert.match(unsignedAdjustmentProblem('1.234', 'X'), /2 decimal/);
-  // Short 1001 = 1000 + 1
-  const ok = splitCheck(-1001, '1000', '1');
-  assert.deepStrictEqual([ok.ok, ok.kind, ok.message], [true, 'Short', 'Adjustments -1,001.00 explain the Excess/Short of -1,001.00.']);
-  assert.deepStrictEqual(ok.lines, [{ label: 'Manual Excess / Short', cents: -100000 }, { label: 'Rounding Off', cents: -100 }]);
-  assert.strictEqual(savedAsText('1000', -1001), 'Saved as −1,000.00 (Short)');
-  assert.strictEqual(savedAsText('1', -1001), 'Saved as −1.00 (Short)');
-  // Excess 200.40 = 200 + 0.40
-  assert.strictEqual(splitCheck(200.4, '200', '0.40').ok, true);
-  assert.strictEqual(savedAsText('0.40', 200.4), 'Saved as 0.40 (Excess)');
-  // zero: both must be 0
-  assert.deepStrictEqual([splitCheck(0, '', '0').ok, splitCheck(0, '', '0').message], [true, 'No Excess / Short: no adjustment needed.']);
-  assert.strictEqual(splitCheck(0, '', '0.40').message, 'Adjustments must explain the Excess/Short of 0.00. Still unexplained: -0.40.');
-  assert.strictEqual(savedAsText('', -5), 'Saved as 0.00');
+
+  const ALL = { showTips: true, showManualExcess: true, showManualShort: true, showRoundingOffPlus: true, showRoundingOffMinus: true };
+  const codes = ['ADVANCE', 'ADVANCE_ADJUST', 'CREDIT_SALE', 'CREDIT_SALE_ADJUST', 'OTHER_ADJUSTMENT'];
+  const layout = { ...ALL, collectionModes: codes.map((key) => ({ key })) };
+  const fields = visibleBoxFields({ layout, collectionCodes: codes });
+  const valueOf = (values) => (f) => values[f.code || f.id];
+  const partsOf = (values, l = layout) => explainPartsOf(fields, (l.collectionModes || []).map((m) => m.key), valueOf(values), l);
+  const check = (diff, values) => splitCheck(diff, partsOf(values));
+  // each field alone, with its fixed sign
+  for (const [values, diff] of [[{ manualExcessAmount: '25' }, 25], [{ manualShortAmount: '25' }, -25], [{ roundingOffPlusAmount: '0.40' }, 0.4], [{ roundingOffMinusAmount: '0.40' }, -0.4], [{ tips: '50' }, 50]]) {
+    assert.strictEqual(check(diff, values).ok, true, JSON.stringify(values));
+    assert.strictEqual(check(-diff, values).ok, false, `wrong side: ${JSON.stringify(values)}`);
+  }
+  // the sheet's mixed case: Short 999.60 = Manual Short 1000 + Rounding Off (+) 0.40
+  const mixed = check(-999.6, { manualShortAmount: '1000', roundingOffPlusAmount: '0.40' });
+  assert.deepStrictEqual([mixed.ok, mixed.kind, mixed.message], [true, 'Short', 'Adjustments -999.60 explain the Excess/Short of -999.60.']);
+  assert.deepStrictEqual(mixed.lines.map((l) => [l.label, l.cents]), [['Manual Excess', 0], ['Manual Short', -100000], ['Rounding Off (+)', 40], ['Rounding Off (−)', 0]]);
+  // an Excess explained by Tips (+ Rounding Off (+))
+  const tips = check(120.4, { tips: '120', roundingOffPlusAmount: '0.40' });
+  assert.deepStrictEqual([tips.ok, tips.kind, tips.lines.find((l) => l.label === 'Tips').cents], [true, 'Excess', 12000]);
+  // Tips counts only when the template shows it
+  assert.ok(!explainPartsOf(fields, codes, valueOf({ tips: '5' }), { showManualShort: true }).some((p) => p.label === 'Tips'));
+  // with the collection adjustments: Credit Sale -, Advance +, Advance Adjust -, Credit Sale Adjustment +, Other as entered
+  assert.deepStrictEqual(partsOf({ ADVANCE: '20', ADVANCE_ADJUST: '5', CREDIT_SALE: '100', CREDIT_SALE_ADJUST: '10', OTHER_ADJUSTMENT: '-1' }).filter((p) => !p.always && p.value).map((p) => [p.label, p.value]),
+    [['Advance', 20], ['Advance Adjust', -5], ['Credit Sale', -100], ['Credit Sale Adjustment', 10], ['Other Adjustment', -1]]);
+  assert.strictEqual(check(-1000, { CREDIT_SALE: '1000' }).ok, true, 'a credit-sale-only Short needs no manual field');
+  assert.strictEqual(check(-1001.4, { CREDIT_SALE: '1500', ADVANCE: '300', OTHER_ADJUSTMENT: '150', manualExcessAmount: '48', roundingOffPlusAmount: '0.60' }).ok, true);
+  // zero
+  assert.deepStrictEqual([check(0, {}).ok, check(0, {}).message], [true, 'No Excess / Short: no adjustment needed.']);
+  assert.strictEqual(check(0, { roundingOffPlusAmount: '0.40' }).message, 'Adjustments must explain the Excess/Short of 0.00. Still unexplained: -0.40.');
   // mismatch: the server's message, and it blocks Save and Submit
-  const split = splitCheck(-1001, '1000', '0.50');
-  assert.strictEqual(split.message, 'Adjustments must explain the Excess/Short of -1,001.00. Still unexplained: -0.50.');
+  const split = check(-999.6, { manualShortAmount: '1000' });
+  assert.strictEqual(split.message, 'Adjustments must explain the Excess/Short of -999.60. Still unexplained: 0.40.');
   for (const forSubmit of [false, true]) {
     assert.deepStrictEqual(issuesOf({ forSubmit, businessDate: '2026-12-01', outletId: 'o', revenueDocuments: 1, split }), [{ key: SPLIT_KEY, message: split.message }]);
   }
-  assert.deepStrictEqual(issuesOf({ businessDate: '2026-12-01', outletId: 'o', split: splitCheck(-1001, '1000', '1') }), [], 'a match blocks nothing');
-  assert.strictEqual(savedAsText('-5', -1), '', 'no note for an invalid amount');
-});
+  assert.deepStrictEqual(issuesOf({ businessDate: '2026-12-01', outletId: 'o', split: mixed }), [], 'a match blocks nothing');
+  // one field of a pair: the server's message, on the second field; blocks Save and Submit
+  assert.deepStrictEqual(pairIssues(fields, valueOf({ manualExcessAmount: '1', manualShortAmount: '2', roundingOffPlusAmount: '0.4', roundingOffMinusAmount: '0' })),
+    [{ key: 'manualShortAmount', message: 'Fill either Manual Excess or Manual Short, not both.' }]);
+  assert.deepStrictEqual(pairIssues(fields, valueOf({ roundingOffPlusAmount: '0.4', roundingOffMinusAmount: '0.1' })).map((i) => i.message), ['Fill either Rounding Off (+) or Rounding Off (−), not both.']);
+  assert.deepStrictEqual(pairIssues(fields, valueOf({ manualShortAmount: '1000', roundingOffPlusAmount: '0.40' })), []);
+  assert.ok(ADJUSTMENT_BOX.fields.filter((f) => f.kind === 'manual').every((f) => f.sign === 1 || f.sign === -1));
 
-test('ALL adjustments explain the Excess / Short (rule 2026-12-16): credit-sale-only Short, Advance Adjust, a mix with Manual + Rounding Off, a mismatch', async () => {
-  const { splitCheck, savedAsText, SPLIT_KEY, entryIssues: issuesOf } = await import('./dsrEntry.js');
-  const { explainPartsOf } = await import('./adjustmentBox.js');
-  const { ADJUSTMENT_BOX } = await import('../config/adjustmentBox.js');
-  const fields = ADJUSTMENT_BOX.fields;
-  const all = ['ADVANCE', 'ADVANCE_ADJUST', 'CREDIT_SALE', 'CREDIT_SALE_ADJUST', 'OTHER_ADJUSTMENT'];
-  const partsOf = (values, codes = all) => explainPartsOf(fields, codes, (f) => values[f.code]);
-  // the signs, and only the fields the template shows (Tips and the manual fields are never parts)
-  assert.deepStrictEqual(partsOf({ ADVANCE: '20', ADVANCE_ADJUST: '5', CREDIT_SALE: '100', CREDIT_SALE_ADJUST: '10', OTHER_ADJUSTMENT: '-1' }).map((p) => [p.label, p.value]),
-    [['Advance', 20], ['Advance Adjust', -5], ['Credit Sale', -100], ['Credit Sale Adjustment', 10], ['Other Adjustment', -1]]);
-  assert.deepStrictEqual(partsOf({ CREDIT_SALE: '100', ADVANCE: '20' }, ['CREDIT_SALE']).map((p) => p.label), ['Credit Sale']);
-  // credit-sale-only Short: nothing left for Manual / Rounding Off
-  const credit = splitCheck(-1000, '', '', partsOf({ CREDIT_SALE: '1000' }));
-  assert.deepStrictEqual([credit.ok, credit.message, credit.unexplained], [true, 'Adjustments -1,000.00 explain the Excess/Short of -1,000.00.', 0]);
-  assert.deepStrictEqual(credit.lines.map((l) => [l.label, l.cents]), [['Credit Sale', -100000], ['Manual Excess / Short', 0], ['Rounding Off', 0]]);
-  // Advance Adjust (-)
-  assert.strictEqual(splitCheck(-250.5, '', '', partsOf({ ADVANCE_ADJUST: '250.50' })).ok, true);
-  // a mix: Short 1,001.40; Credit Sale -1,500, Advance +300, Other +150 leave +48.60: Manual 48 + Rounding 0.60 are POSITIVE
-  const mix = splitCheck(-1001.4, '48', '0.60', partsOf({ CREDIT_SALE: '1500', ADVANCE: '300', OTHER_ADJUSTMENT: '150' }));
-  assert.deepStrictEqual([mix.ok, mix.rest, mix.sign, mix.total], [true, 4860, 1, -100140]);
-  assert.strictEqual(savedAsText('48', mix.rest / 100), 'Saved as 48.00 (Excess)');
-  // mismatch: blocks Save and Submit with the server's message
-  const short = splitCheck(-1000, '', '', partsOf({ CREDIT_SALE: '900' }));
-  assert.deepStrictEqual([short.ok, short.unexplained, short.message], [false, -10000, 'Adjustments must explain the Excess/Short of -1,000.00. Still unexplained: -100.00.']);
-  for (const forSubmit of [false, true]) assert.deepStrictEqual(issuesOf({ forSubmit, businessDate: '2026-12-01', outletId: 'o', revenueDocuments: 1, split: short }), [{ key: SPLIT_KEY, message: short.message }]);
   // the live note lists each part, the total, the Excess / Short and what is still unexplained
   const box = fs.readFileSync(new URL('../components/AdjustmentBox.jsx', import.meta.url), 'utf8');
   for (const text of ['check.lines.map', 'Total adjustments', 'Excess / Short (Total Collection − Gross Revenue)', 'Still unexplained']) assert.ok(box.includes(text), text);
   const entry = fs.readFileSync(new URL('../pages/outlet/DSREntry.jsx', import.meta.url), 'utf8');
-  assert.match(entry, /explainPartsOf\(boxFields, \(layout\?\.layout\?\.collectionModes \|\| \[\]\)\.map\(\(m\) => m\.key\)/, 'only the template\'s fields count');
+  assert.match(entry, /explainPartsOf\(boxFields, \(layout\?\.layout\?\.collectionModes \|\| \[\]\)\.map\(\(m\) => m\.key\), boxValueOf, layout\?\.layout\)/, 'only the template\'s fields count');
+  assert.match(entry, /pairIssues\(boxFields, boxValueOf\)/);
+  assert.doesNotMatch(entry, /savedAsText/);
 });

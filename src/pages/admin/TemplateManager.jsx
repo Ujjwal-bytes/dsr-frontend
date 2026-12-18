@@ -16,7 +16,7 @@ import { outletLabel } from '../../lib/labels';
 import { findTaxColumnOverlaps, overlapMessage } from '../../lib/tax';
 // Revenue Document Reference / Collection Number: never required to submit (the Maker cannot enter them; the server skips them too).
 import { SYSTEM_GENERATED_KEYS } from '../../lib/dsrEntry';
-import { TEMPLATE_ADJUSTMENT_SWITCHES, isAdjustmentMode, switchOn, switchAvailable, switchPatch } from '../../lib/templateAdjustments';
+import { TEMPLATE_ADJUSTMENT_SWITCHES, isAdjustmentMode, switchOn, switchAvailable, switchPatch, layoutSwitchesOf } from '../../lib/templateAdjustments';
 
 const DEFAULT_FIELDS = [
   { fieldKey: 'businessDate', label: 'Business Date', required: true, visible: true, order: 1 },
@@ -38,7 +38,7 @@ const EMPTY_FORM = {
   isDefault: false,
   status: 'ACTIVE',
   fields: DEFAULT_FIELDS,
-  layout: { revenueHeads: [], taxColumns: [], collectionModes: [], showTips: false, showDiscounts: false, showExcessShort: false, showRoundingOff: false },
+  layout: { revenueHeads: [], taxColumns: [], collectionModes: [], ...layoutSwitchesOf({}) },
 };
 
 const keyOf = (label) => label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30);
@@ -108,10 +108,7 @@ const TemplateManager = () => {
         revenueHeads: [...(src.layout?.revenueHeads || [])],
         taxColumns: (src.layout?.taxColumns || []).map((c) => ({ ...c, revenueHeads: [...c.revenueHeads] })),
         collectionModes: selectableModes(src.layout?.collectionModes || [], modeOptions),
-        showTips: Boolean(src.layout?.showTips),
-        showDiscounts: Boolean(src.layout?.showDiscounts),
-        showExcessShort: Boolean(src.layout?.showExcessShort),
-        showRoundingOff: Boolean(src.layout?.showRoundingOff),
+        ...layoutSwitchesOf(src.layout), // Tips, Discounts and the four manual fields (an old template's Excess / Short switch: both of its pair)
       },
     }));
   };
@@ -124,10 +121,7 @@ const TemplateManager = () => {
         revenueHeads: t.layout?.revenueHeads || [],
         taxColumns: t.layout?.taxColumns || [],
         collectionModes: t.layout?.collectionModes || [],
-        showTips: Boolean(t.layout?.showTips),
-        showDiscounts: Boolean(t.layout?.showDiscounts),
-        showExcessShort: Boolean(t.layout?.showExcessShort),
-        showRoundingOff: Boolean(t.layout?.showRoundingOff),
+        ...layoutSwitchesOf(t.layout),
       },
     });
     setFormError('');

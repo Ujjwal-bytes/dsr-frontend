@@ -62,3 +62,39 @@
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: theme('colors.slate.300'); border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover { background: theme('colors.slate.400'); }
+
+/* ---------- DSR print (components/DsrPrint.jsx) ----------
+   The sheet is only on the page while printing, and never shown on screen. While it is printed (html.printing-dsr) every other child of <body>
+   (the app: sidebar, header, dialogs, buttons, bell; toasts) is hidden. Black on white, A4 portrait (the @page rule is in the sheet). */
+.dsr-print { display: none; }
+@media print {
+  html.printing-dsr, html.printing-dsr body { background: #fff !important; height: auto !important; overflow: visible !important; }
+  html.printing-dsr body > *:not(.dsr-print) { display: none !important; }
+  html.printing-dsr .dsr-print { display: block; }
+  .dsr-print { color: #000; font-size: 9.5pt; line-height: 1.35; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .dsr-print .dp-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 1.5pt solid #000; padding-bottom: 6pt; margin-bottom: 8pt; }
+  .dsr-print .dp-brand { display: flex; align-items: center; gap: 6pt; font-size: 12pt; font-weight: 700; }
+  .dsr-print .dp-brand img { width: 26pt; height: 26pt; filter: grayscale(1); }
+  .dsr-print h1 { font-size: 15pt; font-weight: 700; margin: 0; }
+  .dsr-print h2 { font-size: 10.5pt; font-weight: 700; margin: 12pt 0 4pt; break-after: avoid; page-break-after: avoid; }
+  .dsr-print section { margin: 0; }
+  .dsr-print .dp-keep { break-inside: avoid; page-break-inside: avoid; }
+  .dsr-print .dp-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 4pt 16pt; margin: 0 0 4pt; }
+  .dsr-print .dp-meta dt, .dsr-print .dp-pairs dt { font-size: 8pt; color: #333; }
+  .dsr-print .dp-meta dd, .dsr-print .dp-pairs dd { margin: 0; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere; }
+  .dsr-print .dp-pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 4pt 16pt; margin: 0; }
+  .dsr-print table { width: 100%; border-collapse: collapse; }
+  .dsr-print thead { display: table-header-group; } /* repeated at the top of each page the table continues on */
+  .dsr-print tr { break-inside: avoid; page-break-inside: avoid; }
+  .dsr-print th, .dsr-print td { border: 0.75pt solid #777; padding: 3pt 5pt; text-align: left; vertical-align: top; }
+  .dsr-print th { font-weight: 700; background: #e8e8e8; }
+  .dsr-print .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .dsr-print .dp-total td { font-weight: 700; }
+  .dsr-print .dp-sub td { color: #222; }
+  .dsr-print .dp-sub td:first-child { padding-left: 14pt; }
+  .dsr-print .dp-note { display: block; font-size: 8pt; color: #333; }
+  .dsr-print .dp-note-inline { font-size: 8pt; color: #333; }
+  .dsr-print .dp-list { margin: 0; padding-left: 14pt; list-style: disc; }
+  .dsr-print .dp-list li { break-inside: avoid; }
+  .dsr-print p { margin: 0; }
+}

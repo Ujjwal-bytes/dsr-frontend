@@ -3,6 +3,7 @@
 // first. The server validates again on save and submit and stays authoritative.
 
 import { DOCUMENT_CATEGORIES } from './attachments.js';
+import { ADJUSTMENT_BOX } from '../config/adjustmentBox.js';
 
 // The business day today, as YYYY-MM-DD, in India time (Asia/Kolkata, UTC+05:30, no daylight saving): the same business time zone the
 // server uses (backend config/businessCalendar). Never the browser's time zone and never UTC, so at 00:30 IST the new day is already today.
@@ -35,18 +36,16 @@ export const isDateKey =(key) => /^\d{4}-\d{2}-\d{2}$/.test(key || '') && !Numbe
 // Input element ids, so a listed problem can move focus to its field.
 export const FIELD_IDS = {
   businessDate: 'bd', variationRemarks: 'vr', revenueDocument: 'doc-revenue', collectionNumber: 'cn', revenueDocumentRef: 'rd', finalRemarks: 'fr',
-  excessShortAmount: 'esa', roundingOffAmount: 'roa',
+  manualExcessAmount: 'mea', manualShortAmount: 'msa', roundingOffPlusAmount: 'rop', roundingOffMinusAmount: 'rom',
 };
 
-// The two manually entered adjustments, each shown only when the DSR's template turns it on (layout.showExcessShort / showRoundingOff). They are recorded on
-// the DSR and are NOT part of any total; the calculated Excess / Short is unchanged. Rule 2026-12-15: the user types only the AMOUNT (0 or positive, up to 2
-// decimals, no minus sign). Rule 2026-12-16: ALL the adjustments must explain the Short / Excess (Credit Sale -, Credit Sale Adjustment +, Advance +, Advance
-// Adjust -, Other Adjustment as entered, then Manual + Rounding Off with the sign of the part still unexplained); the server refuses the save / submit
-// otherwise. Tips is not part of it. splitCheck / savedAsText below show the same rule live on the form.
-export const ADJUSTMENT_FIELDS = [
-  { key: 'excessShortAmount', flag: 'showExcessShort', label: 'Manual Excess / Short' },
-  { key: 'roundingOffAmount', flag: 'showRoundingOff', label: 'Rounding Off' },
-];
+// The four manually entered adjustments (rule 2026-12-18, the company's Excess / Short sheet; config/adjustmentBox.js): Manual Excess (+), Manual Short (−),
+// Rounding Off (+) and Rounding Off (−), each shown only when the DSR's template turns it on. They are recorded on the DSR and are NOT part of any total;
+// the calculated Excess / Short is unchanged. The user types only the AMOUNT (0 or positive, up to 2 decimals, no minus sign); the field fixes the sign.
+// One field of a pair only (lib/adjustmentBox pairIssues). ALL the adjustments must explain the Short / Excess (Credit Sale -, Credit Sale Adjustment +,
+// Advance +, Advance Adjust -, Other Adjustment as entered, Tips +, and the four fields with their signs); the server refuses the save / submit otherwise.
+// splitCheck below shows the same rule live on the form.
+export const ADJUSTMENT_FIELDS = ADJUSTMENT_BOX.fields.filter((f) => f.kind === 'manual').map((f) => ({ key: f.id, flag: f.flag, legacyFlag: f.legacyFlag, label: f.label, sign: f.sign }));
 
 // The document fields of the entry form, one per existing attachment type (no schema change). The Revenue Document is required for submission and
 // is a single file (replaced, not added to); the server enforces both. The others are optional and hold any number of files.
@@ -120,7 +119,7 @@ export const entryIssues = ({
     const problem = unsignedAdjustmentProblem(a.value, a.label);
     if (problem) out.push({ key: a.key, message: `${problem}.` });
   }
-  // Manual Excess / Short + Rounding Off must equal the Short / Excess (blocks Save and Submit, as on the server).
+  // All the adjustments must explain the Short / Excess (blocks Save and Submit, as on the server).
   if (split && !split.ok) out.push({ key: SPLIT_KEY, message: split.message });
   for (const a of nonNegative) {
     const problem = nonNegativeProblem(a.value, a.label);
@@ -158,8 +157,8 @@ export const listLinkForDate = (businessDate) => (/^\d{4}-\d{2}-\d{2}$/.test(bus
 export const exitLink = (canList, businessDate) => (canList ? listLinkForDate(businessDate) : '/dashboard');
 export const exitLabel = (canList) => (canList ? 'DSR List' : 'Dashboard');
 
-// ---- Manual Excess / Short and Rounding Off: amount only, the sign comes from the Short / Excess (rule 2026-12-15) ----------------------------------------
-const MINUS_MESSAGE = 'enter the amount without a minus sign. The sign is set from the Short / Excess';
+// ---- Manual Excess / Short and Rounding Off (+) / (−), Tips: amount only, the field fixes the sign (rule 2026-12-18) ------------------------------------
+const MINUS_MESSAGE = 'enter the amount without a minus sign. The sign is fixed by the field';
 // The typed text: blank, 0 or a positive amount with up to 2 decimals. Returns a message (no final full stop) or ''.
 export const unsignedAdjustmentProblem = (value, label) => {
   const s = String(value ?? '').trim();
@@ -170,38 +169,20 @@ export const unsignedAdjustmentProblem = (value, label) => {
   return '';
 };
 export const SPLIT_KEY = 'adjustmentSplit';
-const paise = (v) => {
-  const n = Number(String(v ?? '').trim() || 0);
-  return Number.isFinite(n) ? Math.round(Math.abs(n) * 100) : 0;
-};
 const money = (p) => (p / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const centsOf = (v) => { const n = Number(String(v ?? '').trim() || 0); return Number.isFinite(n) ? Math.round(n * 100) : 0; };
-// `diff` = Total Collection - Gross Revenue (the calculated Excess / Short). `parts` = the other adjustments the template shows, already signed:
-// [{ label, value }] (lib/adjustmentBox explainPartsOf). `shown` = which of Manual / Rounding Off the template shows.
-// { ok, kind, message (the server's when it fails), lines [{ label, cents }], total, unexplained, rest, sign }: `rest` (cents) is what the parts leave, and
-// `sign` the sign Manual / Rounding Off get from it.
-export const splitCheck = (diff, manual, rounding, parts = [], shown = { manual: true, rounding: true }) => {
+// `diff` = Total Collection - Gross Revenue (the calculated Excess / Short). `parts` = every adjustment the template shows, already signed:
+// [{ label, value, always? }] (lib/adjustmentBox explainPartsOf; `always` lists a manual field even at 0).
+// { ok, kind, message (the server's when it fails), lines [{ label, cents }], total, unexplained }.
+export const splitCheck = (diff, parts = []) => {
   const d = centsOf(diff);
   const kind = d < 0 ? 'Short' : d > 0 ? 'Excess' : '';
-  const others = parts.map((p) => ({ label: p.label, cents: centsOf(p.value) })).filter((p) => p.cents !== 0);
-  const rest = d - others.reduce((s, p) => s + p.cents, 0);
-  const sign = rest < 0 ? -1 : 1;
-  const m = sign * paise(manual) || 0;
-  const r = sign * paise(rounding) || 0;
-  const lines = [...others, ...(shown.manual || m ? [{ label: 'Manual Excess / Short', cents: m }] : []), ...(shown.rounding || r ? [{ label: 'Rounding Off', cents: r }] : [])];
+  const lines = parts.map((p) => ({ label: p.label, cents: centsOf(p.value), always: p.always === true })).filter((p) => p.cents !== 0 || p.always)
+    .map(({ label, cents }) => ({ label, cents: cents || 0 }));
   const total = lines.reduce((s, l) => s + l.cents, 0);
   const unexplained = d - total;
   const message = unexplained === 0
     ? (d || total ? `Adjustments ${money(total)} explain the Excess/Short of ${money(d)}.` : 'No Excess / Short: no adjustment needed.')
     : `Adjustments must explain the Excess/Short of ${money(d)}. Still unexplained: ${money(unexplained)}.`;
-  return { ok: unexplained === 0, kind, message, lines, total, unexplained, rest, sign };
-};
-// What the server will store for a typed amount: "Saved as −1,000.00 (Short)", "Saved as 200.40 (Excess)", "Saved as 0.00". '' for an invalid text.
-// `diff`: the part still unexplained by the other adjustments (splitCheck rest / 100), whose sign Manual / Rounding Off take.
-export const savedAsText = (value, diff) => {
-  if (unsignedAdjustmentProblem(value, 'x')) return '';
-  const p = paise(value);
-  const d = Math.round((Number(diff) || 0) * 100);
-  if (!p) return 'Saved as 0.00';
-  return d < 0 ? `Saved as −${money(p)} (Short)` : `Saved as ${money(p)} (Excess)`;
+  return { ok: unexplained === 0, kind, message, lines, total, unexplained };
 };

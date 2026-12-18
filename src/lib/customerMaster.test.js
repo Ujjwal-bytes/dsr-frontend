@@ -199,21 +199,28 @@ test('manual amounts: positive, zero, negative and decimals; validation; values 
   assert.strictEqual(signedAmountText(undefined), '');
 });
 
-test('DSR entry: the two adjustments are fields with ids and are validated like the other fields', () => {
-  assert.deepEqual(ADJUSTMENT_FIELDS.map((a) => [a.key, a.flag]), [['excessShortAmount', 'showExcessShort'], ['roundingOffAmount', 'showRoundingOff']]);
-  assert.strictEqual(FIELD_IDS.excessShortAmount, 'esa');
-  assert.strictEqual(FIELD_IDS.roundingOffAmount, 'roa');
-  const issues = entryIssues({ businessDate: '2026-06-01', outletId: 'o1', adjustments: [{ key: 'excessShortAmount', label: 'Manual Excess / Short', value: '1.239' }, { key: 'roundingOffAmount', label: 'Rounding Off', value: '-0.5' }] });
-  assert.deepEqual(issues.map((i) => i.key), ['excessShortAmount', 'roundingOffAmount'], 'too many decimals, and a minus sign (amounts only since 2026-12-15)');
+test('DSR entry: the four adjustments are fields with ids and are validated like the other fields', () => {
+  assert.deepEqual(ADJUSTMENT_FIELDS.map((a) => [a.key, a.flag, a.sign]), [
+    ['manualExcessAmount', 'showManualExcess', 1], ['manualShortAmount', 'showManualShort', -1], ['roundingOffPlusAmount', 'showRoundingOffPlus', 1], ['roundingOffMinusAmount', 'showRoundingOffMinus', -1],
+  ]);
+  assert.deepEqual(ADJUSTMENT_FIELDS.map((a) => FIELD_IDS[a.key]), ['mea', 'msa', 'rop', 'rom']);
+  const issues = entryIssues({ businessDate: '2026-06-01', outletId: 'o1', adjustments: [{ key: 'manualShortAmount', label: 'Manual Short', value: '1.239' }, { key: 'roundingOffPlusAmount', label: 'Rounding Off (+)', value: '-0.5' }] });
+  assert.deepEqual(issues.map((i) => [i.key, i.message]), [
+    ['manualShortAmount', 'Manual Short: use at most 2 decimal places.'],
+    ['roundingOffPlusAmount', 'Rounding Off (+): enter the amount without a minus sign. The sign is fixed by the field.'],
+  ]);
   assert.deepEqual(entryIssues({ businessDate: '2026-06-01', outletId: 'o1' }), [], 'no adjustments shown: nothing new to check');
 });
 
-test('DSR views show the adjustments the template turns on, and any saved non-zero amount; old DSRs show none', () => {
-  assert.deepEqual(dsrAdjustments({ templateSnapshot: { layout: { showExcessShort: true } }, excessShortAmount: -4 }), [{ key: 'excessShortAmount', label: 'Manual Excess / Short', value: -4 }]);
-  assert.deepEqual(dsrAdjustments({ templateSnapshot: { layout: {} }, roundingOffAmount: 0.3 }).map((a) => a.key), ['roundingOffAmount']);
+test('DSR views show the adjustments by name: those the template turns on, and any saved non-zero amount; a DSR saved before the four fields is read from its signed values', () => {
+  assert.deepEqual(dsrAdjustments({ templateSnapshot: { layout: { showExcessShort: true } }, excessShortAmount: -4 }),
+    [{ key: 'manualExcessAmount', label: 'Manual Excess', value: 0 }, { key: 'manualShortAmount', label: 'Manual Short', value: 4 }]);
+  assert.deepEqual(dsrAdjustments({ templateSnapshot: { layout: {} }, roundingOffAmount: 0.3 }).map((a) => [a.key, a.value]), [['roundingOffPlusAmount', 0.3]]);
+  assert.deepEqual(dsrAdjustments({ templateSnapshot: { layout: { showManualShort: true } }, manualShortAmount: 1000, roundingOffMinusAmount: 0.4 }).map((a) => [a.label, a.value]),
+    [['Manual Short', 1000], ['Rounding Off (−)', 0.4]]);
   assert.deepEqual(dsrAdjustments({ templateSnapshot: { layout: { showTips: true } } }), [], 'old DSR: no flags, no amounts');
   assert.deepEqual(dsrAdjustments({}), []);
-  assert.deepEqual(dsrAdjustments({ templateSnapshot: { layout: { showExcessShort: true, showRoundingOff: true } } }).map((a) => a.value), [0, 0]);
+  assert.deepEqual(dsrAdjustments({ templateSnapshot: { layout: { showExcessShort: true, showRoundingOff: true } } }).map((a) => a.value), [0, 0, 0, 0]);
 });
 
 test('wiring: Customer Master page, Outlet customer picker, collection mode mappings, revenue head customer tab, template flags, reports', () => {
@@ -225,11 +232,11 @@ test('wiring: Customer Master page, Outlet customer picker, collection mode mapp
   assert.match(page, /\{type === 'collection-modes' && <AdjustmentMappings \/>\}/, 'Excess / Short and Rounding Off are mapped in the Collection Master');
   assert.doesNotMatch(page, /type === 'customers' && <AdjustmentMappings/, 'not in the Customer Master');
   const tm = fs.readFileSync(new URL('../pages/admin/TemplateManager.jsx', import.meta.url), 'utf8');
-  assert.match(tm, /showExcessShort: false, showRoundingOff: false/, 'off by default');
+  assert.match(tm, /layout: \{ revenueHeads: \[\], taxColumns: \[\], collectionModes: \[\], \.\.\.layoutSwitchesOf\(\{\}\) \}/, 'off by default');
   const app = fs.readFileSync(new URL('../App.jsx', import.meta.url), 'utf8');
   assert.match(app, /path="\/admin\/customers" element=\{master\('customers', 'CUSTOMER_READ'\)\}/);
   const reports = fs.readFileSync(new URL('../pages/reports/ReportsPage.jsx', import.meta.url), 'utf8');
-  assert.match(reports, /Manual Excess \/ Short/);
+  assert.match(reports, /ADJUSTMENT_BOX\.fields\.filter\(\(f\) => f\.kind === 'manual'\)\.map\(\(f\) => \(\{ header: f\.label/, 'the four fields by name');
   const entry = fs.readFileSync(new URL('../pages/outlet/DSREntry.jsx', import.meta.url), 'utf8');
   assert.ok(entry.indexOf('id="sec-collection"') < entry.indexOf('id="sec-adjustments"'), 'the adjustments box comes right after Collection');
   assert.ok(entry.indexOf('id="sec-adjustments"') < entry.indexOf('id="sec-docs"'));
@@ -266,14 +273,14 @@ test('manual amounts: invalid text is an error, never a silent 0; negatives and 
   for (const good of ['-12.5', '0', '-0.01', '250.50', ' 7 ']) assert.strictEqual(signedAmountProblem(good, 'X'), null, good);
   assert.match(signedAmountProblem('-1.234', 'X'), /2 decimal/);
   // the form refuses to save while the text is invalid (the issue blocks the save, and its message names the field)
-  const issues = entryIssues({ businessDate: '2026-06-01', outletId: 'o1', adjustments: [{ key: 'excessShortAmount', label: 'Manual Excess / Short', value: 'abc' }] });
-  assert.deepStrictEqual(issues.map((i) => [i.key, i.message]), [['excessShortAmount', 'Manual Excess / Short: enter a number, for example 12.50.']]);
+  const issues = entryIssues({ businessDate: '2026-06-01', outletId: 'o1', adjustments: [{ key: 'manualExcessAmount', label: 'Manual Excess', value: 'abc' }] });
+  assert.deepStrictEqual(issues.map((i) => [i.key, i.message]), [['manualExcessAmount', 'Manual Excess: enter a number, for example 12.50.']]);
   // the signed input is a text box that keeps what was typed (a number input would hand the page '' for invalid text); other amounts are unchanged
   const input = fs.readFileSync(new URL('../components/AmountInput.jsx', import.meta.url), 'utf8');
   assert.match(input, /signed \? \(\s*<input\s+id=\{id\}\s+type="text"/);
   assert.match(input, /\) : \(\s*<input\s+id=\{id\}\s+type="number"\s+inputMode="decimal"\s+min="0"/);
   const entry = fs.readFileSync(new URL('../pages/outlet/DSREntry.jsx', import.meta.url), 'utf8');
-  assert.match(entry, /const live = unsignedAdjustmentProblem\(adjustments\[f\.id\], f\.label\);/, 'the error shows while typing, not only on Save');
+  assert.match(entry, /const live = unsignedAdjustmentProblem\(boxValueOf\(f\), f\.label\);/, 'the error shows while typing, not only on Save');
   // The summary shows totals only: the manual adjustments (and their live error) are in the Excess / Short & Adjustments box alone.
   const summary = entry.slice(entry.indexOf('aria-label="DSR summary"'));
   assert.doesNotMatch(summary, /shownAdjustments|Manual adjustments are recorded separately|>Invalid</);

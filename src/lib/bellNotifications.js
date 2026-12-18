@@ -71,3 +71,20 @@ export const viewAllTarget = (group, can) => {
 };
 
 export const bellLabel = (redCount) => (redCount > 0 ? `Notifications: ${redCount} need${redCount === 1 ? 's' : ''} your action` : 'Notifications');
+
+const PANEL_EDGE = 8; // px kept clear of the screen edges
+const PANEL_W = 384; // 24rem: the desktop width
+const SM = 640; // Tailwind's sm breakpoint
+
+// Where the panel goes (position: fixed, so no parent can clip it). Phones (< 640px): full width under the header with 8px margins.
+// Wider: under the bell, right-aligned to it, but clamped so it never leaves the screen (max width = viewport - 16px).
+export const panelPlacement = (vw, vh, bell, headerBottom) => {
+  if (vw < SM) {
+    const top = Math.round(headerBottom + PANEL_EDGE / 2);
+    return { mobile: true, top, left: PANEL_EDGE, width: vw - 2 * PANEL_EDGE, maxHeight: Math.max(160, Math.min(vh * 0.7, vh - top - PANEL_EDGE)) };
+  }
+  const width = Math.min(PANEL_W, vw - 2 * PANEL_EDGE);
+  const left = Math.min(Math.max(bell.right - width, PANEL_EDGE), vw - PANEL_EDGE - width);
+  const top = Math.round(bell.bottom + PANEL_EDGE);
+  return { mobile: false, top, left, width, maxHeight: Math.max(160, Math.min(vh * 0.7, 576, vh - top - PANEL_EDGE)) };
+};

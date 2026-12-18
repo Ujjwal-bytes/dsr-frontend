@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, ChevronRight } from 'lucide-react';
+import { Bell, ChevronRight, X } from 'lucide-react';
 import API from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { fmtDate } from '../lib/format';
-import { ageText, bellBadge, bellLabel, itemStatus, itemTarget, viewAllTarget } from '../lib/bellNotifications';
+import { ageText, bellBadge, bellLabel, itemStatus, itemTarget, panelPlacement, viewAllTarget } from '../lib/bellNotifications';
 
 const POLL_MS = 60000;
 
@@ -39,16 +40,47 @@ const NotificationBell = ({ data, reload }) => {
   const { user, hasPermission, switchOutlet } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState(null);
   const rootRef = useRef(null);
+  const panelRef = useRef(null);
 
+  // Tap/click outside (the panel is portalled, so check it and the bell) or Esc closes it.
   useEffect(() => {
     if (!open) return undefined;
-    const onDown = (e) => { if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false); };
+    const inside = (t) => (rootRef.current && rootRef.current.contains(t)) || (panelRef.current && panelRef.current.contains(t));
+    const onDown = (e) => { if (!inside(e.target)) setOpen(false); };
     const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDown);
+    document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
   }, [open]);
+
+  // Place the panel before paint, and again when the screen size changes or the page scrolls.
+  useLayoutEffect(() => {
+    if (!open) { setPlace(null); return undefined; }
+    const measure = () => {
+      const btn = rootRef.current;
+      if (!btn) return;
+      const header = btn.closest('header');
+      const b = btn.getBoundingClientRect();
+      setPlace(panelPlacement(window.innerWidth, window.innerHeight, b, header ? header.getBoundingClientRect().bottom : b.bottom));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
+    return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); };
+  }, [open]);
+
+  // Phones: the page behind does not scroll while the panel is open.
+  const mobile = !!place?.mobile;
+  useEffect(() => {
+    if (!open || !mobile) return undefined;
+    const { body, documentElement: html } = document;
+    const prev = [body.style.overflow, html.style.overflow];
+    body.style.overflow = 'hidden';
+    html.style.overflow = 'hidden';
+    return () => { [body.style.overflow, html.style.overflow] = prev; };
+  }, [open, mobile]);
 
   const red = data ? data.redCount : 0;
   const badge = bellBadge(red);
@@ -84,18 +116,33 @@ const NotificationBell = ({ data, reload }) => {
         )}
       </button>
 
-      {open && (
+      {open && place && createPortal(
         <div
-          className="absolute right-0 top-full z-30 mt-2 flex max-h-[min(70vh,36rem)] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-overlay"
+          ref={panelRef}
+          className="fixed z-40 flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-overlay"
+          style={{ top: place.top, left: place.left, width: place.width, maxHeight: place.maxHeight }}
           role="region"
           aria-label="Notifications"
           data-testid="notification-panel"
+          data-mobile={place.mobile ? 'true' : undefined}
         >
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-            <span className="text-body font-semibold text-slate-900">Needs your attention</span>
-            {red > 0 && <span className="text-helper text-slate-500">{red} urgent</span>}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 py-2 pl-4 pr-2 sm:py-3 sm:pr-4">
+            <span className="min-w-0 text-body font-semibold text-slate-900">Needs your attention</span>
+            <div className="flex shrink-0 items-center gap-1">
+              {red > 0 && <span className="text-helper text-slate-500">{red} urgent</span>}
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="btn-icon h-11 w-11 sm:hidden"
+                aria-label="Close notifications"
+                title="Close"
+                data-testid="notification-close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
-          <div className="overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
             {!data && <p className="px-4 py-6 text-center text-helper text-slate-500">Loading…</p>}
             {data && groups.length === 0 && <p className="px-4 py-6 text-center text-helper text-slate-500">Nothing pending. You are all caught up.</p>}
             {groups.map((g) => {
@@ -105,7 +152,7 @@ const NotificationBell = ({ data, reload }) => {
                 <section key={g.key} className="border-b border-slate-100 last:border-b-0" data-group={g.key} aria-label={g.label}>
                   <div className="flex items-center gap-2 px-4 pb-1 pt-3">
                     <span className={`h-2 w-2 shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
-                    <h3 className="flex-1 text-helper font-semibold uppercase tracking-wide text-slate-600">{g.label}</h3>
+                    <h3 className="min-w-0 flex-1 break-words text-helper font-semibold uppercase tracking-wide text-slate-600">{g.label}</h3>
                     <span className={`rounded-full px-2 py-0.5 text-caption font-bold ${tone.count}`}>{g.count}</span>
                   </div>
                   <ul className="pb-1">
@@ -114,12 +161,12 @@ const NotificationBell = ({ data, reload }) => {
                       const body = (
                         <>
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-helper font-medium text-slate-900">
+                            <div className="break-words text-helper font-medium text-slate-900 [overflow-wrap:anywhere]">
                               {g.key === 'sapPaused' ? (item.reason || 'SAP login failed') : outletText(item)}
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-slate-500">
                               {item.businessDate && <span>{fmtDate(item.businessDate)}</span>}
-                              <span className={`rounded px-1.5 py-px font-medium ${tone.pill}`}>{itemStatus(item)}</span>
+                              <span className={`max-w-full break-words rounded px-1.5 py-px font-medium [overflow-wrap:anywhere] ${tone.pill}`}>{itemStatus(item)}</span>
                             </div>
                           </div>
                           <span className="shrink-0 text-caption text-slate-500">{ageText(item.ageDays)}</span>
@@ -129,19 +176,19 @@ const NotificationBell = ({ data, reload }) => {
                       return (
                         <li key={item.id || `${item.outletId}|${item.businessDate}|${i}`}>
                           {target ? (
-                            <button type="button" onClick={() => go(target)} className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-slate-50 focus:bg-slate-50 focus:outline-none" data-testid="notification-item">
+                            <button type="button" onClick={() => go(target)} className="flex min-h-[44px] w-full items-center gap-3 px-4 py-2 text-left hover:bg-slate-50 focus:bg-slate-50 focus:outline-none" data-testid="notification-item">
                               {body}
                             </button>
                           ) : (
-                            <div className="flex items-center gap-3 px-4 py-2" data-testid="notification-item">{body}</div>
+                            <div className="flex min-h-[44px] items-center gap-3 px-4 py-2" data-testid="notification-item">{body}</div>
                           )}
                         </li>
                       );
                     })}
                   </ul>
                   {all && (
-                    <div className="px-4 pb-3">
-                      <Link to={all} onClick={() => setOpen(false)} className="text-helper font-semibold text-primary-800 hover:underline">
+                    <div className="px-4 pb-1">
+                      <Link to={all} onClick={() => setOpen(false)} className="inline-flex min-h-[44px] items-center text-helper font-semibold text-primary-800 hover:underline">
                         View all{g.count > g.items.length ? ` ${g.count}` : ''}
                       </Link>
                     </div>
@@ -150,7 +197,8 @@ const NotificationBell = ({ data, reload }) => {
               );
             })}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
